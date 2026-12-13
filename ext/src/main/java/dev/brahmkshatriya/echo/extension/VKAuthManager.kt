@@ -330,15 +330,52 @@ class VKAuthManager(
         return completed.toUser()
     }
 
-    suspend fun loginWithOAuthCode(settings: Settings, code: String): User {
+    suspend fun loginWithOAuthCode(
+        settings: Settings,
+        code: String,
+        host: String = "oauth.vk.com"
+    ): User {
         val cleanCode = code.trim()
         if (cleanCode.isBlank()) throw VKAuthException("VK не вернул код авторизации.")
-        println("VKMUSIC-DIAG exchange code length=${cleanCode.length}")
-        val url = VKConfig.ACCESS_TOKEN_URL.toHttpUrl().newBuilder()
+        println("VKMUSIC-DIAG exchange code length=${cleanCode.length} host=$host")
+        val primary = if (host.contains("vk.ru")) {
+            VKConfig.ACCESS_TOKEN_URL_RU
+        } else {
+            VKConfig.ACCESS_TOKEN_URL
+        }
+        val secondary = if (primary == VKConfig.ACCESS_TOKEN_URL_RU) {
+            VKConfig.ACCESS_TOKEN_URL
+        } else {
+            VKConfig.ACCESS_TOKEN_URL_RU
+        }
+        var lastError: VKAuthException? = null
+        for (endpoint in listOf(primary, secondary).distinct()) {
+            val redirectUri = if (endpoint == VKConfig.ACCESS_TOKEN_URL_RU) {
+                VKConfig.REDIRECT_URI_RU
+            } else {
+                VKConfig.REDIRECT_URI
+            }
+            try {
+                return exchangeOAuthCode(settings, cleanCode, endpoint, redirectUri)
+            } catch (error: VKAuthException) {
+                lastError = error
+                println("VKMUSIC-DIAG exchange endpoint failed: $endpoint ${error.message}")
+            }
+        }
+        throw lastError ?: VKAuthException("Не удалось обменять код на токен.")
+    }
+
+    private suspend fun exchangeOAuthCode(
+        settings: Settings,
+        code: String,
+        endpoint: String,
+        redirectUri: String
+    ): User {
+        val url = endpoint.toHttpUrl().newBuilder()
             .addQueryParameter("client_id", VKConfig.CLIENT_ID)
             .addQueryParameter("client_secret", VKConfig.CLIENT_SECRET)
-            .addQueryParameter("redirect_uri", VKConfig.REDIRECT_URI)
-            .addQueryParameter("code", cleanCode)
+            .addQueryParameter("redirect_uri", redirectUri)
+            .addQueryParameter("code", code)
             .addQueryParameter("v", VKConfig.API_VERSION)
             .build()
         val request = Request.Builder()

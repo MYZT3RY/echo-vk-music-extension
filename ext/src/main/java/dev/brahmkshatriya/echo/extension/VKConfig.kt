@@ -25,7 +25,9 @@ object VKConfig {
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     const val REDIRECT_URI = "https://oauth.vk.com/blank.html"
+    const val REDIRECT_URI_RU = "https://oauth.vk.ru/blank.html"
     const val ACCESS_TOKEN_URL = "https://oauth.vk.com/access_token"
+    const val ACCESS_TOKEN_URL_RU = "https://oauth.vk.ru/access_token"
 
     /**
      * OAuth-страница входа через WebView Echo.

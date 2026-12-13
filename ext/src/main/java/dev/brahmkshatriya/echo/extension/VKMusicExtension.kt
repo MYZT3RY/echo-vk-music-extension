@@ -284,9 +284,11 @@ class VKMusicExtension internal constructor(
             headers = mapOf("User-Agent" to VKConfig.BROWSER_USER_AGENT)
         )
 
-        // VK code-flow возвращает ?code=... в query — это видно в запросах WebView.
-        override val interceptUrlRegex = Regex(".*")
-        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*")
+        // VK code-flow возвращает code на oauth.vk.ru или oauth.vk.com,
+        // в query (?code=) или во фрагменте (#code=).
+        override val interceptUrlRegex = Regex("https://oauth\\.vk\\.(?:com|ru)/blank\\.html.*")
+        override val stopUrlRegex =
+            Regex("oauth\\.vk\\.(?:com|ru)/blank\\.html.*(?:[#?&]code=|[#?&]error=)")
         override val dontCache = true
 
         init {
@@ -319,8 +321,10 @@ class VKMusicExtension internal constructor(
                 emitMessage("VK отклонил вход через WebView: $reason")
                 return emptyList()
             }
+            val host = Regex("^https?://([^/]+)/").find(href)?.groupValues?.getOrNull(1)
+                ?: "oauth.vk.com"
             return try {
-                listOf(auth.loginWithOAuthCode(setting, code))
+                listOf(auth.loginWithOAuthCode(setting, code, host))
             } catch (error: Exception) {
                 emitMessage(
                     "Не удалось войти через WebView: ${error.message ?: "неизвестная ошибка"}"
@@ -409,9 +413,9 @@ class VKMusicExtension internal constructor(
     }
 
     companion object {
-        private val CODE_REGEX = Regex("[?&]code=([^&]+)")
-        private val ERROR_REGEX = Regex("[?&#]error=([^&]+)")
-        private val ERROR_DESCRIPTION_REGEX = Regex("[?&#]error_description=([^&]+)")
+        private val CODE_REGEX = Regex("[#?&]code=([^&]+)")
+        private val ERROR_REGEX = Regex("[#?&]error=([^&]+)")
+        private val ERROR_DESCRIPTION_REGEX = Regex("[#?&]error_description=([^&]+)")
         private val SECRET_REGEX = Regex("(access_token|code|success_token)=([^&]+)")
 
         private fun maskUrl(url: String): String =
