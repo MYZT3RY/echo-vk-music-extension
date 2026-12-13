@@ -38,7 +38,12 @@ class VKMusicExtensionTest {
                 "https://oauth.vk.ru/blank.html#error=access_denied"
             )
         )
-        assertTrue(regex.containsMatchIn("https://oauth.vk.ru/blank.html"))
+        assertFalse(regex.containsMatchIn("https://oauth.vk.ru/blank.html"))
+        assertFalse(
+            regex.containsMatchIn(
+                "https://id.vk.com/auth?redirect_uri=https://oauth.vk.com/blank.html&app_id=1"
+            )
+        )
     }
 
     @Test
@@ -51,6 +56,11 @@ class VKMusicExtensionTest {
             regex.matches("https://oauth.vk.ru/blank.html#access_token=ABC&user_id=1")
         )
         assertFalse(regex.matches("https://id.vk.com/auth?app_id=1"))
+        assertFalse(
+            regex.matches(
+                "https://id.vk.com/auth?redirect_uri=https://oauth.vk.com/blank.html"
+            )
+        )
     }
 
     @Test
