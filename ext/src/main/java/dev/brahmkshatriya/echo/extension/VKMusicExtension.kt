@@ -285,9 +285,12 @@ class VKMusicExtension internal constructor(
         )
 
         // Web-клиент VK отдаёт access_token во фрагменте (#access_token=...).
-        // Echo присылает URL навигации с фрагментом в requests.
-        override val interceptUrlRegex = Regex("https://oauth\\.vk\\.(?:com|ru)/blank\\.html.*")
-        override val stopUrlRegex = Regex("oauth\\.vk\\.(?:com|ru)/blank\\.html.*")
+        // Регексы привязаны к самому blank.html, чтобы не ловить
+        // redirect_uri=https://oauth.vk.com/blank.html в URL VK ID.
+        override val interceptUrlRegex =
+            Regex("^https?://oauth\\.vk\\.(?:com|ru)/blank\\.html(?:[?#].*)?$")
+        override val stopUrlRegex =
+            Regex("^https?://oauth\\.vk\\.(?:com|ru)/blank\\.html[?#].*(?:access_token=|error=)")
         override val dontCache = true
 
         init {
