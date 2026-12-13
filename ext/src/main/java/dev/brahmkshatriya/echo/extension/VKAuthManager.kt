@@ -21,6 +21,7 @@ internal object VKAuthKeys {
     const val USER_NAME = "user_name"
     const val USER_AGENT = "user_agent"
     const val LOGGED_OUT = "logged_out"
+    const val MUSIC_DEVICE_ID = "music_device_id"
 }
 
 /** Профиль пользователя, полученный через `users.get`. */
@@ -106,7 +107,8 @@ class VKAuthManager(
                 token = storedToken,
                 userAgent = storedAgent,
                 userId = if (storedToken.isBlank()) "" else settings.getString(VKAuthKeys.USER_ID).orEmpty(),
-                userName = if (storedToken.isBlank()) "" else settings.getString(VKAuthKeys.USER_NAME).orEmpty()
+                userName = if (storedToken.isBlank()) "" else settings.getString(VKAuthKeys.USER_NAME).orEmpty(),
+                musicDeviceId = settings.getString(VKAuthKeys.MUSIC_DEVICE_ID).orEmpty()
             )
         )
     }
@@ -176,6 +178,7 @@ class VKAuthManager(
         settings.putString(VKAuthKeys.USER_ID, state.userId.takeIf { it.isNotBlank() })
         settings.putString(VKAuthKeys.USER_NAME, state.userName.takeIf { it.isNotBlank() })
         settings.putString(VKAuthKeys.USER_AGENT, state.userAgent)
+        settings.putString(VKAuthKeys.MUSIC_DEVICE_ID, state.musicDeviceId.takeIf { it.isNotBlank() })
         settings.putBoolean(VKAuthKeys.LOGGED_OUT, false)
     }
 
@@ -573,10 +576,12 @@ class VKAuthManager(
         val accessToken = root.string("access_token")
             ?: throw VKAuthException("VK Music не выдал аудио-токен.")
         val tokenUserId = root.string("user_id") ?: confirmedUserId
+        val audioUserId = probeMusicUserId(accessToken, current.musicDeviceId)
         val fetchedProfile = fetchProfile(accessToken, VKConfig.MUSIC_USER_AGENT)
-        val profile = fetchedProfile ?: if (!tokenUserId.isNullOrBlank()) {
+        val fallbackId = audioUserId ?: tokenUserId
+        val profile = fetchedProfile ?: if (!fallbackId.isNullOrBlank()) {
             VKProfile(
-                id = tokenUserId,
+                id = fallbackId,
                 name = confirmedName.ifBlank { "VK Music" },
                 cover = confirmedPhoto
             )
@@ -603,7 +608,7 @@ class VKAuthManager(
             userId = profile.id,
             userName = profile.name,
             userCover = profile.cover,
-            musicDeviceId = "",
+            musicDeviceId = current.musicDeviceId,
             musicAnonToken = "",
             musicSid = "",
             musicPhone = "",
@@ -671,6 +676,43 @@ class VKAuthManager(
             .get()
             .build()
         runCatching { httpClient.newCall(request).await().close() }
+    }
+
+    private suspend fun probeMusicUserId(token: String, deviceId: String): String? {
+        for (method in listOf("audio.get", "audio.getPlaylists")) {
+            val builder = (VKConfig.API_BASE + method).toHttpUrl().newBuilder()
+                .addQueryParameter("access_token", token)
+                .addQueryParameter("v", VKConfig.MUSIC_API_VERSION)
+                .addQueryParameter("count", "1")
+                .addQueryParameter("extended", "1")
+                .addQueryParameter("api_id", VKConfig.MUSIC_API_ID)
+            if (deviceId.isNotBlank()) builder.addQueryParameter("device_id", deviceId)
+            val request = Request.Builder()
+                .url(builder.build())
+                .header("User-Agent", VKConfig.MUSIC_USER_AGENT)
+                .get()
+                .build()
+            val (root, error) = executeJson(request)
+            if (root == null) {
+                println("VKMUSIC-DIAG $method probe error=$error")
+                continue
+            }
+            val vkError = root.objectOrNull("error")
+            if (vkError != null) {
+                println(
+                    "VKMUSIC-DIAG $method probe VK error=" +
+                        "${vkError.int("error_code")}: ${vkError.string("error_msg")}"
+                )
+                continue
+            }
+            val items = root["response"]?.asJsonObjects().orEmpty()
+            val ownerId = items.firstOrNull()?.long("owner_id")?.toString()
+            if (!ownerId.isNullOrBlank()) {
+                println("VKMUSIC-DIAG $method owner_id=$ownerId")
+                return ownerId
+            }
+        }
+        return null
     }
 
     private suspend fun fetchProfile(token: String, userAgent: String): VKProfile? {

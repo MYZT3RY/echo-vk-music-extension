@@ -147,10 +147,20 @@ class VKApiService(
     ): JsonObject {
         val allParams = linkedMapOf<String, Any?>(
             "access_token" to auth.token,
-            "v" to VKConfig.API_VERSION,
+            "v" to if (auth.userAgent.startsWith("SAK_")) {
+                VKConfig.MUSIC_API_VERSION
+            } else {
+                VKConfig.API_VERSION
+            },
             "lang" to VKConfig.LANG,
             "https" to 1
         )
+        if (auth.userAgent.startsWith("SAK_")) {
+            allParams["api_id"] = VKConfig.MUSIC_API_ID
+            auth.state.musicDeviceId.takeIf { it.isNotBlank() }?.let {
+                allParams["device_id"] = it
+            }
+        }
         if (!post) allParams["extended"] = 1
         allParams.putAll(params)
         val request = if (post) {
