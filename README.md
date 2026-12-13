@@ -1,58 +1,223 @@
-# Echo Extension Template
+# VK Music для Echo
 
-This is a template for creating an Echo extension. It includes a basic structure for the extension,
-so you do not have to start from scratch.
+Расширение музыкального плеера [Echo](https://github.com/brahmkshatriya/echo), которое
+позволяет слушать музыку из ВКонтакте: медиатеку, поиск, рекомендации, плейлисты,
+альбомы и тексты песен.
 
-## Getting Started
+Расширение работает с официальными клиентскими методами `audio.*` VK API под
+Android-клиентом Kate Mobile. Публичный доступ к этим методам для сторонних
+приложений закрыт, поэтому используются клиентская OAuth-авторизация и подмена
+`User-Agent`.
 
-### 1. you can clone this repository.
-Clone this repository and name it as you want.
+## Функции расширения
 
-### 2. Configure the [gradle.properties](gradle.properties)
-The file will have the following properties:
-- `extType` - The type of the extension you want to create. It can be `music`, `tracker`
-  or `lyrics`. More information can be found
-  in [`Extension<*>`](https://github.com/brahmkshatriya/echo/blob/main/common/src/main/java/dev/brahmkshatriya/echo/common/Extension.kt#L33-L43)
-  java doc.
-- `extId` - The id of the extension. (Do not use spaces or special characters)
-- `extClass` - The class of the extension. This should be the class that you inherit client
-  interfaces to. For example in this template, it
-  is [`TestExtension`](ext/src/main/java/dev/brahmkshatriya/echo/extension/TestExtension.kt).
-- `extIcon` - (Optional) The icon of the extension. Will be cropped into a circle.
-- `extName` - The name of the extension.
-- `extDescription` - The description of the extension.
-- `extAuthor` - The author of the extension.
-- `extAuthorUrl` - (Optional) The author's website.
-- `extRepoUrl` - (Optional) The repository URL of the extension.
-- `extUpdateUrl` - (Optional) The update URL of the extension. The following urls are supported:
-    - Github : https://api.github.com/repos/your_username/your_extension_repo/releases
+### Авторизация
 
-### 3. Implement the extension
-Here's where the fun begins. Echo checks for `Client` interfaces that your extension implemented to know if your extension supports the feature or not.
+- **Вход по логину и паролю** — OAuth-запрос к `https://oauth.vk.com/token`
+  (логика `TokenReceiver` из `vkpymusic`, портированная на Kotlin).
+- **Двухфакторная аутентификация (2FA/SMS)** — при ответе VK `need_validation`
+  расширение вызывает `auth.validatePhone` и показывает подсказку: код нужно
+  ввести в поле «Код 2FA/SMS» и отправить форму входа ещё раз.
+- **Капча** — поддерживаются оба варианта VK:
+  - классическая капча `captcha_sid` + `captcha_img`: ссылка на картинку
+    показывается в сообщении, ответ вводится в поле «Капча»;
+  - VK ID капча через `redirect_uri` + `success_token`.
+- **Вход через WebView** — OAuth implicit-flow на странице VK. В этом режиме
+  капча и 2FA решаются средствами самой страницы VK, а расширение забирает
+  `access_token` из URL после редиректа.
+- **Вход по готовому токену** — отдельная форма входа и поля в настройках
+  (`access_token`, `user_agent`).
+- **Хранение сессии** — `access_token`, `user_id`, `user_name` и `user_agent`
+  сохраняются в настройках Echo и восстанавливаются при следующем запуске.
+- **Выход из аккаунта** — очищает токен и сессию; флаг выхода сохраняется,
+  поэтому после перезапуска приложения сессия не восстанавливается.
+- **Проверка токена** — кнопка в настройках выполняет `users.get`.
+- **Обработка ошибки 5** (`User authorization failed`) — сессия сбрасывается,
+  Echo переводит пользователя на экран входа.
 
-- What are `Client` interfaces?
-  - These are interfaces that include functions your extension need to implement (`override fun`).
-  - For example, if you want to create a lyrics extension, you need to implement the `LyricsClient` interface.
-- What interfaces are available?
-  - By default, the [`TestExtension`](ext/src/main/java/dev/brahmkshatriya/echo/extension/TestExtension.kt) implements the `ExtensionClient` interface.
-  - Pro tip: Hover over the interface to see the documentation, Click on every one things that is clickable to dive deep into the rabbit hole.
-  - You can find all the available interfaces, for:
-      - Music Extension - [here](https://github.com/brahmkshatriya/echo/blob/main/common/src/main/java/dev/brahmkshatriya/echo/common/Extension.kt#L65-L117)
-      - Tracker Extension - [here](https://github.com/brahmkshatriya/echo/blob/main/common/src/main/java/dev/brahmkshatriya/echo/common/Extension.kt#L123-L137)
-      - Lyrics Extension - [here](https://github.com/brahmkshatriya/echo/blob/main/common/src/main/java/dev/brahmkshatriya/echo/common/Extension.kt#L143-L156)
+### Главная страница
 
-The best example of how to implement an extension should be the [Spotify Extension](https://github.com/brahmkshatriya/echo-spotify-extension/blob/main/ext/src/main/java/dev/brahmkshatriya/echo/extension/SpotifyExtension.kt).
+- **«Моя музыка»** — первые треки пользователя (`audio.get`).
+- **«Популярное»** — `audio.getPopular`.
+- **«Рекомендации»** — `audio.getRecommendations`.
 
-### 4. Testing the extension
-There are two ways to test the extension:
-- **Local testing**: You can test the extension locally by running the tests in the [`ExtensionUnitTest`](ext/src/test/java/dev/brahmkshatriya/echo/extension/ExtensionUnitTest.kt) class.
-- **App testing**: You can test the extension in the Echo app by building & installing the `app` & then opening Echo app.
+### Поиск
 
-### 5. Publishing the extension
-This template includes a GitHub Actions workflow that will automatically build and publish the extension to GitHub releases when you make a new commit. You can find the workflow file [here](.github/workflows/build.yml).
-You need to do the following steps to publish the extension:
-- Enable `Read & write permissions` for workflows in the repository settings (Settings -> Actions -> General -> Workflow Permissions).
-- Generate a keystore file : https://developer.android.com/studio/publish/app-signing#generate-key
-- Add action secrets in the repository settings (Settings -> Secrets and variables -> Actions -> New repository secret):
-    - `KEYSTORE_B64` - The base64 encoded keystore file. [How to](https://stackoverflow.com/a/70396534)
-    - `PASSWORD` - The password of the keystore file.
+- Поиск треков по тексту (`audio.search`) с поддержкой `offset` и `count`.
+- Поиск плейлистов (`audio.searchPlaylists`).
+- Поиск альбомов (`audio.searchAlbums`).
+- Секции «Треки», «Плейлисты» и «Альбомы» загружаются параллельно;
+  кнопка «Ещё» продолжает выдачу с нужным offset.
+
+### Медиатека пользователя
+
+- Список треков пользователя (`audio.get`).
+- Список плейлистов пользователя (`audio.getPlaylists`).
+- Добавление трека в медиатеку (`audio.add`).
+- Удаление трека из медиатеки (`audio.delete`).
+- Проверка, сохранён ли трек (кеш медиатеки + флаг `in_library`).
+
+### Воспроизведение и метаданные
+
+- Маппинг ответа VK в модель `Track` Echo: ID, название, артисты, длительность,
+  обложка максимального разрешения, альбом, explicit-флаг, дата.
+- Получение актуальной ссылки через `audio.getById` перед воспроизведением
+  (можно отключить в настройках).
+- Поддержка прямых MP3-ссылок (`Streamable.SourceType.Progressive`) и HLS
+  (`.m3u8` → `Streamable.SourceType.HLS`).
+- Передача `User-Agent` в заголовках запроса к CDN и опционально
+  `Referer`/`Origin`.
+- Если VK не вернул `url` или вернул ошибку `201`, трек помечается как
+  недоступный / показывается понятное сообщение вместо краша.
+
+### Плейлисты, альбомы и тексты
+
+- Загрузка треков плейлиста (`audio.get` c `owner_id`, `album_id`, `access_key`).
+- Загрузка треков альбома.
+- Получение текста песни по `lyrics_id` (`audio.getLyrics`).
+- Ссылки для «Поделиться» на трек, плейлист и альбом VK.
+
+### Настройки расширения
+
+| Настройка | Ключ | Описание |
+|---|---|---|
+| Информация об аккаунте | `account_info` | Текущий пользователь или «не выполнен вход» |
+| Выйти из аккаунта | `logout` | Очищает токен и сессию |
+| Проверить токен | `check_token` | Проверка через `users.get` |
+| Access token | `access_token` | Ручной токен (fallback) |
+| User-Agent для токена | `user_agent` | Kate Mobile / VK Android / Browser |
+| Обновлять ссылку перед воспроизведением | `refresh_url` | `audio.getById` перед запуском |
+| Отправлять Referer в CDN | `send_referer` | Заголовки `Referer`/`Origin` |
+
+Если VK запросил 2FA или капчу, в настройках также появляется информационный
+пункт с подсказкой, что нужно заполнить на экране входа.
+
+## Реализованные клиенты Echo
+
+- `ExtensionClient` — базовый клиент расширения.
+- `LoginClient.WebView` — вход через OAuth-страницу VK.
+- `LoginClient.CustomInput` — вход по логину/паролю и по токену.
+- `HomeFeedClient` — главная лента.
+- `SearchFeedClient` — поиск.
+- `LibraryFeedClient` — медиатека.
+- `TrackClient` — загрузка трека и аудиопотока.
+- `PlaylistClient` — плейлисты и их треки.
+- `AlbumClient` — альбомы и их треки.
+- `LyricsClient` — тексты песен.
+- `SaveClient` — добавление/удаление трека в медиатеку.
+- `ShareClient` — ссылки на элементы VK.
+- `SettingsChangeListenerClient` — применение настроек и ручного токена.
+
+## Структура проекта
+
+```text
+ext/src/main/java/dev/brahmkshatriya/echo/extension/
+├── VKMusicExtension.kt      # главный класс, интерфейсы Echo, настройки и вход
+├── VKConfig.kt              # client_id/secret, User-Agent, версия API, OAuth URL
+├── VKAuthManager.kt         # сессия, логин/пароль, 2FA, капча, токен, WebView, logout
+├── VKApiService.kt          # вызовы api.vk.com, троттлинг и обработка ошибок
+├── VKParser.kt              # маппинг JSON VK → Track/Playlist/Album/Lyrics
+├── VKJson.kt                # JSON-хелперы и VKPage
+├── VKLibraryRepository.kt   # кеш медиатеки, добавление/удаление треков
+├── RateLimiter.kt           # ≤ 3 запросов в секунду
+├── VKExceptions.kt          # VKApiException / VKAuthException
+└── clients/
+    ├── VKHomeFeedClient.kt
+    ├── VKSearchFeedClient.kt
+    ├── VKLibraryFeedClient.kt
+    ├── VKTrackClient.kt
+    └── VKMediaClient.kt
+```
+
+## Сборка и проверка
+
+Требования: JDK 17, Gradle Wrapper (уже в репозитории). Для сборки `.eapk`
+нужен Android SDK (compileSdk 36).
+
+```bash
+# Юнит-тесты расширения
+./gradlew :ext:test
+
+# Тень-JAR расширения (тот же код, что попадает в .eapk)
+./gradlew :ext:shadowJar
+
+# Полная сборка (нужен Android SDK)
+./gradlew build
+```
+
+### Живые тесты VK
+
+Тесты в `ExtensionUnitTest`, которым нужен реальный аккаунт, пропускаются,
+если не задан токен:
+
+```bash
+# Windows (PowerShell)
+$env:VK_ACCESS_TOKEN="ваш_токен"
+./gradlew :ext:test
+```
+
+Токен должен иметь права `audio` и `offline`. Тесты проверяют поиск, главную
+ленту, медиатеку, получение трека и аудиопотока.
+
+## Метаданные расширения
+
+Настраиваются в [`gradle.properties`](gradle.properties):
+
+```properties
+extType=music
+extId=vkmusic
+extClass=VKMusicExtension
+extIconUrl=https://commons.wikimedia.org/wiki/Special:FilePath/VK.com-logo.svg?width=512
+extName=VK Music
+extDescription=Слушайте музыку из ВКонтакте...
+extAuthor=dimas
+extRepoUrl=https://github.com/dimas/echo-vk-music-extension
+extUpdateUrl=https://api.github.com/repos/dimas/echo-vk-music-extension/releases
+```
+
+Перед публикацией замените `extAuthor`, `extRepoUrl` и `extUpdateUrl` на свои.
+`extUpdateUrl` должен указывать на GitHub Releases API — тогда Echo сможет
+проверять обновления.
+
+## Релизы
+
+В репозитории есть workflow [`build.yml`](.github/workflows/build.yml). Он
+собирает подписанный `.eapk` и создаёт GitHub Release при пуше в `main` или
+`master`.
+
+Для работы workflow в настройках репозитория нужно:
+
+1. Разрешить `Read & write permissions` для Actions.
+2. Сгенерировать keystore.
+3. Добавить секреты:
+   - `KEYSTORE_B64` — keystore в base64;
+   - `PASSWORD` — пароль keystore.
+
+Релиз создаётся с тегом `v<короткий-хеш-коммита>`, а в описании релиза
+указывается сообщение коммита. Артефакт лежит по пути
+`vkmusic-<хеш>.eapk`.
+
+## Ограничения и предостережения
+
+- VK API `audio.*` не является публичным для сторонних приложений. Расширение
+  использует клиентскую авторизацию под Kate Mobile; аккаунт может быть
+  ограничен со стороны VK.
+- В стандартном `LoginClient.CustomInput` Echo нельзя показать картинку капчи
+  внутри формы. Расширение показывает ссылку на изображение в сообщении и
+  принимает ответ в поле «Капча». Надёжнее входить через WebView — там капча
+  и 2FA решаются на странице VK.
+- Пароль не сохраняется. В настройках сохраняются только токен, user id,
+  имя и User-Agent.
+- Ручной токен хранится в настройках Echo. Используйте его на свой риск и
+  не публикуйте логи с токеном.
+- VK может вернуть ошибку `201`, пустой `url` или `need_captcha` для отдельных
+  методов. Такие случаи обрабатываются сообщением, без падения приложения.
+- Часть треков недоступна по регионам/правам; кнопка сохранения работает
+  только для треков (`audio.add`/`audio.delete`), не для плейлистов.
+
+## Лицензия и благодарности
+
+Проект использует шаблон `echo-extension-template` и Echo SDK. Логика VK API
+портирована по мотивам [`issamansur/vkpymusic`](https://github.com/issamansur/vkpymusic).
+
+
