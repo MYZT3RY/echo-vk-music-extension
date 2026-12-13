@@ -114,6 +114,10 @@ class VKApiService(
         post: Boolean = false
     ): JsonElement {
         auth.requireToken()
+        println(
+            "VKMUSIC-DIAG api=$method params=" +
+                params.entries.joinToString { "${it.key}=${it.value}" }
+        )
         var attempt = 0
         while (true) {
             rateLimiter.acquire()
@@ -126,6 +130,10 @@ class VKApiService(
                     retryDelay(700L * attempt)
                     continue
                 }
+                println(
+                    "VKMUSIC-DIAG api error=$method code=$code " +
+                        "msg=${error.string("error_msg")}"
+                )
                 handleError(error)
             }
             return root["response"] ?: throw VKApiException(-1, "VK не вернул поле response")
