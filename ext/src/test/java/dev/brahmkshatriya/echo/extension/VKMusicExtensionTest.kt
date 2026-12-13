@@ -25,15 +25,20 @@ class VKMusicExtensionTest {
 
         assertTrue(
             regex.containsMatchIn(
+                "https://oauth.vk.ru/blank.html#code=ABC"
+            )
+        )
+        assertTrue(
+            regex.containsMatchIn(
                 "https://oauth.vk.com/blank.html?code=ABC&state=xyz"
             )
         )
         assertTrue(
             regex.containsMatchIn(
-                "https://oauth.vk.com/blank.html?error=access_denied"
+                "https://oauth.vk.ru/blank.html#error=access_denied"
             )
         )
-        assertFalse(regex.containsMatchIn("https://oauth.vk.com/blank.html"))
+        assertFalse(regex.containsMatchIn("https://oauth.vk.ru/blank.html"))
     }
 
     @Test
@@ -43,7 +48,7 @@ class VKMusicExtensionTest {
         val regex = extension.webViewRequest.interceptUrlRegex
 
         assertTrue(
-            regex.matches("https://oauth.vk.com/blank.html?code=ABC&state=xyz")
+            regex.matches("https://oauth.vk.ru/blank.html#code=ABC")
         )
         assertFalse(regex.matches("https://id.vk.com/auth?app_id=1"))
     }
@@ -96,7 +101,7 @@ class VKMusicExtensionTest {
     fun testWebViewOnStopExchangesCode() {
         val server = FakeVKServer()
         server.handler = { request ->
-            if (request.url.toString().contains("oauth.vk.com/access_token")) {
+            if (request.url.toString().contains("/access_token")) {
                 """{"access_token":"WEBTOKEN","user_id":42}"""
             } else {
                 """{"response":[{"id":42,"first_name":"Ivan","last_name":"Petrov"}]}"""
@@ -111,7 +116,7 @@ class VKMusicExtensionTest {
             extension.webViewRequest.onStop(
                 listOf(
                     NetworkRequest(
-                        "https://oauth.vk.com/blank.html?code=CODE123&state=xyz"
+                        "https://oauth.vk.ru/blank.html#code=CODE123"
                     )
                 )
             )

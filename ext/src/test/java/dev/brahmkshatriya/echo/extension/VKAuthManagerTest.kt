@@ -189,6 +189,19 @@ class VKAuthManagerTest {
     }
 
     @Test
+    fun testOAuthCodeExchangeRuHost() = runBlocking {
+        val router = Router()
+        val (server, auth) = setup(router)
+        val settings = MockedSettings()
+
+        auth.loginWithOAuthCode(settings, "CODE456", "oauth.vk.ru")
+
+        val request = server.lastRequestTo("oauth.vk.ru/access_token")!!
+        assertEquals("CODE456", request.query["code"])
+        assertEquals(VKConfig.REDIRECT_URI_RU, request.query["redirect_uri"])
+    }
+
+    @Test
     fun testLogoutClearsSettings() {
         val router = Router()
         router.authResponses.add("""{"access_token":"TOKEN","user_id":42}""")
