@@ -171,9 +171,9 @@ extClass=VKMusicExtension
 extIconUrl=https://commons.wikimedia.org/wiki/Special:FilePath/VK.com-logo.svg?width=512
 extName=VK Music
 extDescription=Слушайте музыку из ВКонтакте...
-extAuthor=dimas
-extRepoUrl=https://github.com/dimas/echo-vk-music-extension
-extUpdateUrl=https://api.github.com/repos/dimas/echo-vk-music-extension/releases
+extAuthor=MYZT3RY
+extRepoUrl=https://github.com/MYZT3RY/echo-vk-music-extension
+extUpdateUrl=https://api.github.com/repos/MYZT3RY/echo-vk-music-extension/releases
 ```
 
 Перед публикацией замените `extAuthor`, `extRepoUrl` и `extUpdateUrl` на свои.
