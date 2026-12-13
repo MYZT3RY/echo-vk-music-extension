@@ -22,9 +22,10 @@ Android-клиентом Kate Mobile. Публичный доступ к эти�
   - классическая капча `captcha_sid` + `captcha_img`: ссылка на картинку
     показывается в сообщении, ответ вводится в поле «Капча»;
   - VK ID капча через `redirect_uri` + `success_token`.
-- **Вход через WebView** — OAuth implicit-flow на странице VK. В этом режиме
-  капча и 2FA решаются средствами самой страницы VK, а расширение забирает
-  `access_token` из URL после редиректа.
+- **Вход через WebView** — OAuth code-flow на странице VK ID. VK возвращает
+  `?code=...` в query-строке, расширение обменивает его на `access_token`
+  через `https://oauth.vk.com/access_token`. Капча и 2FA решаются средствами
+  самой страницы VK.
 - **Вход по готовому токену** — отдельная форма входа и поля в настройках
   (`access_token`, `user_agent`).
 - **Хранение сессии** — `access_token`, `user_id`, `user_name` и `user_agent`
