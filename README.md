@@ -107,6 +107,7 @@ Android-клиентом Kate Mobile. Публичный доступ к эти�
 - `SaveClient` — добавление/удаление трека в медиатеку.
 - `ShareClient` — ссылки на элементы VK.
 - `SettingsChangeListenerClient` — применение настроек и ручного токена.
+- `MessageFlowProvider` — сообщения о причинах неудачного входа через WebView.
 
 ## Структура проекта
 
