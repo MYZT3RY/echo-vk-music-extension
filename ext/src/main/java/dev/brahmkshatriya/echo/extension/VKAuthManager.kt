@@ -49,7 +49,12 @@ data class VKAuthState(
     val validationType: String = "",
     val captchaSid: String = "",
     val captchaImg: String = "",
-    val captchaSuccessTokenRequired: Boolean = false
+    val captchaSuccessTokenRequired: Boolean = false,
+    val musicDeviceId: String = "",
+    val musicAnonToken: String = "",
+    val musicSid: String = "",
+    val musicPhone: String = "",
+    val musicValidationType: String = ""
 ) {
     fun toUser(): User = User(
         id = userId.ifBlank { "0" },
@@ -398,6 +403,185 @@ class VKAuthManager(
         return completeLogin(settings, accessToken, root.string("user_id").orEmpty())
     }
 
+    suspend fun startMusicPhoneLogin(settings: Settings, phone: String): String {
+        val normalized = phone.trim()
+        if (normalized.isBlank()) throw VKAuthException("Укажите номер телефона.")
+        val current = state
+        if (current.musicSid.isNotBlank() && current.musicPhone == normalized) {
+            return "Введите код из ${validationPlace(current.musicValidationType)} " +
+                "в поле «Код» и отправьте форму входа ещё раз."
+        }
+        val deviceId = java.util.UUID.randomUUID().toString()
+        val anonRoot = postMusicForm(
+            VKConfig.ANON_TOKEN_URL,
+            mapOf(
+                "client_id" to VKConfig.MUSIC_CLIENT_ID,
+                "client_secret" to VKConfig.MUSIC_CLIENT_SECRET,
+                "device_id" to deviceId,
+                "api_id" to VKConfig.MUSIC_API_ID
+            )
+        ).checkMusic("анонимный токен")
+        val anonToken = anonRoot.string("token")
+            ?: throw VKAuthException("VK Music не выдал анонимный токен.")
+        val validateRoot = postMusicForm(
+            "https://api.vk.com/method/auth.validatePhone",
+            mapOf(
+                "access_token" to anonToken,
+                "device_id" to deviceId,
+                "phone" to normalized,
+                "supported_ways" to "push,email",
+                "sak_version" to VKConfig.MUSIC_SAK_VERSION,
+                "v" to VKConfig.MUSIC_API_VERSION,
+                "api_id" to VKConfig.MUSIC_API_ID
+            )
+        ).checkMusic("отправка кода")
+        val response = validateRoot.objectOrNull("response")
+            ?: throw VKAuthException("VK Music не подтвердил отправку кода.")
+        val sid = response.string("sid")
+            ?: throw VKAuthException("VK Music не вернул sid подтверждения.")
+        val validationType = response.string("validation_type").orEmpty()
+        stateRef.set(
+            state.copy(
+                musicDeviceId = deviceId,
+                musicAnonToken = anonToken,
+                musicSid = sid,
+                musicPhone = normalized,
+                musicValidationType = validationType
+            )
+        )
+        return "Код отправлен ${validationPlace(validationType)}. " +
+            "Введите его в поле «Код» и отправьте форму входа ещё раз."
+    }
+
+    private fun validationPlace(type: String): String = when (type) {
+        "push" -> "в приложение VK"
+        "email" -> "на почту"
+        "sms" -> "по SMS"
+        else -> "в VK"
+    }
+
+    private suspend fun postMusicForm(url: String, fields: Map<String, String>): JsonObject {
+        val form = FormBody.Builder()
+            .apply { fields.forEach { (key, value) -> add(key, value) } }
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", VKConfig.MUSIC_USER_AGENT)
+            .post(form)
+            .build()
+        val (root, error) = executeJson(request)
+        return root ?: throw VKAuthException(error ?: "Ошибка запроса VK Music.")
+    }
+
+    private fun JsonObject.checkMusic(action: String): JsonObject {
+        val error = objectOrNull("error")
+        if (error != null) {
+            val code = error.int("error_code") ?: 0
+            val message = error.string("error_msg") ?: "неизвестная ошибка"
+            throw VKAuthException("VK Music ($action): $message (код $code)")
+        }
+        return this
+    }
+
+    suspend fun finishMusicPhoneLogin(
+        settings: Settings,
+        phone: String,
+        password: String,
+        code: String
+    ): User {
+        val normalized = phone.trim()
+        val current = state
+        if (current.musicSid.isBlank() || current.musicPhone != normalized) {
+            throw VKAuthException("Сначала запросите код: отправьте форму без поля «Код».")
+        }
+        val confirmRoot = postMusicForm(
+            "https://api.vk.com/method/auth.validatePhoneConfirm",
+            mapOf(
+                "access_token" to current.musicAnonToken,
+                "code" to code.trim(),
+                "phone" to normalized,
+                "device_id" to current.musicDeviceId,
+                "sak_version" to VKConfig.MUSIC_SAK_VERSION,
+                "can_skip_password" to "0",
+                "v" to VKConfig.MUSIC_API_VERSION,
+                "api_id" to VKConfig.MUSIC_API_ID,
+                "sid" to current.musicSid
+            )
+        ).checkMusic("подтверждение кода")
+        val confirm = confirmRoot.objectOrNull("response")
+            ?: throw VKAuthException("VK Music не подтвердил код.")
+        val confirmedSid = confirm.string("sid") ?: current.musicSid
+        val has2fa = confirm.objectOrNull("profile")?.boolean("has_2fa") == true
+        val silentRoot = postMusicForm(
+            VKConfig.MUSIC_OAUTH_TOKEN_URL,
+            mapOf(
+                "sid" to confirmedSid,
+                "grant_type" to "phone_confirmation_sid",
+                "username" to normalized,
+                "password" to password,
+                "2fa_supported" to if (has2fa) "1" else "0",
+                "supported_ways" to "push,email",
+                "anonymous_token" to current.musicAnonToken,
+                "device_id" to current.musicDeviceId,
+                "v" to VKConfig.MUSIC_API_VERSION,
+                "api_id" to VKConfig.MUSIC_API_ID,
+                "sak_version" to VKConfig.MUSIC_SAK_VERSION
+            )
+        ).checkMusic("получение silent_token")
+        val silentToken = silentRoot.string("silent_token")
+            ?: throw VKAuthException("VK Music не выдал silent_token.")
+        val silentUuid = silentRoot.string("silent_token_uuid")
+            ?: throw VKAuthException("VK Music не выдал silent_token_uuid.")
+        val checkedRoot = postMusicForm(
+            VKConfig.MUSIC_CHECK_SILENT_TOKEN_URL,
+            mapOf(
+                "token" to silentToken,
+                "uuid" to silentUuid,
+                "anonymous_token" to current.musicAnonToken,
+                "v" to VKConfig.MUSIC_API_VERSION,
+                "device_id" to current.musicDeviceId,
+                "api_id" to VKConfig.MUSIC_API_ID,
+                "sak_version" to VKConfig.MUSIC_SAK_VERSION
+            )
+        ).checkMusic("проверка silent_token")
+        val finalSilent = checkedRoot.string("silent_token")
+            ?: throw VKAuthException("VK Music не подтвердил silent_token.")
+        val finalUuid = checkedRoot.string("silent_token_uuid") ?: silentUuid
+        val tokenUrl = VKConfig.MOOSIC_TOKEN_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("device_id", current.musicDeviceId)
+            .addQueryParameter("device_os", "android")
+            .addQueryParameter("uuid", finalUuid)
+            .addQueryParameter("silent_token", finalSilent)
+            .build()
+        val request = Request.Builder()
+            .url(tokenUrl)
+            .header("User-Agent", VKConfig.MUSIC_USER_AGENT)
+            .get()
+            .build()
+        val (tokenRoot, tokenError) = executeJson(request)
+        val root = tokenRoot ?: throw VKAuthException(tokenError ?: "Нет ответа VK Music.")
+        root.checkMusic("получение аудио-токена")
+        val accessToken = root.string("access_token")
+            ?: throw VKAuthException("VK Music не выдал аудио-токен.")
+        val profile = fetchProfile(accessToken, VKConfig.MUSIC_USER_AGENT)
+            ?: throw VKAuthException("Не удалось получить профиль по аудио-токену.")
+        val completed = state.copy(
+            token = accessToken,
+            userAgent = VKConfig.MUSIC_USER_AGENT,
+            userId = profile.id,
+            userName = profile.name,
+            userCover = profile.cover,
+            musicDeviceId = "",
+            musicAnonToken = "",
+            musicSid = "",
+            musicPhone = "",
+            musicValidationType = ""
+        )
+        stateRef.set(completed)
+        persist(settings, completed)
+        return completed.toUser()
+    }
+
     suspend fun loginWithWebToken(settings: Settings, token: String, userIdFromUrl: String): User {
         val cleanToken = token.trim()
         if (cleanToken.isBlank()) throw VKAuthException("VK не вернул access_token.")
@@ -458,9 +642,14 @@ class VKAuthManager(
     }
 
     private suspend fun fetchProfile(token: String, userAgent: String): VKProfile? {
+        val version = if (userAgent.startsWith("SAK_")) {
+            VKConfig.MUSIC_API_VERSION
+        } else {
+            VKConfig.API_VERSION
+        }
         val url = (VKConfig.API_BASE + "users.get").toHttpUrl().newBuilder()
             .addQueryParameter("access_token", token)
-            .addQueryParameter("v", VKConfig.API_VERSION)
+            .addQueryParameter("v", version)
             .addQueryParameter("fields", "photo_200")
             .addQueryParameter("https", "1")
             .addQueryParameter("lang", VKConfig.LANG)

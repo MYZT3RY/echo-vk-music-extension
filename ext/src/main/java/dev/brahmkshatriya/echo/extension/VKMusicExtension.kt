@@ -228,6 +228,31 @@ class VKMusicExtension internal constructor(
             )
         ),
         LoginClient.Form(
+            key = "music_phone",
+            label = "VK Music: телефон и код",
+            icon = LoginClient.InputField.Type.Number,
+            inputFields = listOf(
+                LoginClient.InputField(
+                    type = LoginClient.InputField.Type.Misc,
+                    key = "phone",
+                    label = "Телефон (например +79991234567)",
+                    isRequired = true
+                ),
+                LoginClient.InputField(
+                    type = LoginClient.InputField.Type.Password,
+                    key = "password",
+                    label = "Пароль VK",
+                    isRequired = true
+                ),
+                LoginClient.InputField(
+                    type = LoginClient.InputField.Type.Number,
+                    key = "code",
+                    label = "Код из VK/почты (если уже запрошен)",
+                    isRequired = false
+                )
+            )
+        ),
+        LoginClient.Form(
             key = "token",
             label = "Токен доступа",
             icon = LoginClient.InputField.Type.Misc,
@@ -273,6 +298,18 @@ class VKMusicExtension internal constructor(
                 val agent = data["user_agent"]?.trim()?.takeIf { it.isNotBlank() }
                 if (agent != null) setting.putString(VKAuthKeys.USER_AGENT, agent)
                 listOf(auth.loginWithToken(setting, token, agent))
+            }
+
+            "music_phone" -> {
+                val phone = data["phone"]?.trim().orEmpty()
+                val password = data["password"].orEmpty()
+                val code = data["code"]?.trim()?.takeIf { it.isNotEmpty() }
+                if (phone.isBlank()) throw VKAuthException("Укажите номер телефона.")
+                if (password.isBlank()) throw VKAuthException("Укажите пароль VK.")
+                if (code == null) {
+                    throw VKAuthException(auth.startMusicPhoneLogin(setting, phone))
+                }
+                listOf(auth.finishMusicPhoneLogin(setting, phone, password, code))
             }
 
             else -> throw ClientException.NotSupported("login:$key")

@@ -34,6 +34,19 @@ object VKConfig {
     const val WEB_CLIENT_ID = "6287487"
     const val WEB_SCOPE = "1073737727"
 
+    // VK Music (moosic) client — даёт аудио-токен через телефон+код.
+    const val MUSIC_CLIENT_ID = "6767438"
+    const val MUSIC_CLIENT_SECRET = "ppBOmwQYYOMGulmaiPyK"
+    const val MUSIC_API_ID = "6767438"
+    const val MUSIC_API_VERSION = "5.209"
+    const val MUSIC_SAK_VERSION = "1.107"
+    const val MUSIC_USER_AGENT = "SAK_1.107(com.uma.musicvk)/6.1.229-10477"
+
+    const val ANON_TOKEN_URL = "https://api.vk.com/oauth/get_anonym_token"
+    const val MUSIC_OAUTH_TOKEN_URL = "https://api.vk.com/oauth/token"
+    const val MUSIC_CHECK_SILENT_TOKEN_URL = "https://api.vk.com/oauth/check_silent_token"
+    const val MOOSIC_TOKEN_URL = "https://api.moosic.io/oauth/vkconnect/vk/token"
+
     /**
      * OAuth implicit-flow web-клиента VK.
      * Токен приходит во фрагменте (`#access_token=...`), который Echo
