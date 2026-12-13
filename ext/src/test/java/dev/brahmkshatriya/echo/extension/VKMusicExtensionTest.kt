@@ -1,6 +1,8 @@
 package dev.brahmkshatriya.echo.extension
 
+import dev.brahmkshatriya.echo.common.models.Message
 import dev.brahmkshatriya.echo.common.models.NetworkRequest
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,29 +37,34 @@ class VKMusicExtensionTest {
     }
 
     @Test
-    fun testWebViewOnStopWithoutTokenThrowsInsteadOfNull() {
+    fun testWebViewOnStopWithoutTokenReturnsEmptyAndMessage() {
         val server = FakeVKServer()
         val extension = extension(server, MockedSettings())
+        val messages = MutableSharedFlow<Message>(replay = 1, extraBufferCapacity = 1)
+        extension.setMessageFlow(messages)
 
-        val error = runCatching {
+        val users = runCatching {
             runBlocking {
                 extension.webViewRequest.onStop(
                     NetworkRequest("https://oauth.vk.com/blank.html"),
                     null
                 )
             }
-        }.exceptionOrNull()
+        }.getOrNull()
 
-        assertTrue("Expected VKAuthException, got $error", error is VKAuthException)
+        assertTrue(users.isNullOrEmpty())
         assertTrue(server.requests.isEmpty())
+        assertTrue(messages.replayCache.single().message.contains("access_token"))
     }
 
     @Test
-    fun testWebViewOnStopWithErrorThrowsVkDescription() {
+    fun testWebViewOnStopWithErrorReturnsEmptyAndMessage() {
         val server = FakeVKServer()
         val extension = extension(server, MockedSettings())
+        val messages = MutableSharedFlow<Message>(replay = 1, extraBufferCapacity = 1)
+        extension.setMessageFlow(messages)
 
-        val error = runCatching {
+        val users = runCatching {
             runBlocking {
                 extension.webViewRequest.onStop(
                     NetworkRequest(
@@ -67,10 +74,10 @@ class VKMusicExtensionTest {
                     null
                 )
             }
-        }.exceptionOrNull()
+        }.getOrNull()
 
-        assertTrue(error is VKAuthException)
-        assertTrue(error!!.message!!.contains("User denied access"))
+        assertTrue(users.isNullOrEmpty())
+        assertTrue(messages.replayCache.single().message.contains("User denied access"))
     }
 
     @Test
