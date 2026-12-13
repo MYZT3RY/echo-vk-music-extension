@@ -187,14 +187,19 @@ class VKAuthManager(
         login: String,
         password: String,
         code: String?,
-        captchaAnswer: String?
+        captchaAnswer: String?,
+        clientId: String = VKConfig.CLIENT_ID,
+        clientSecret: String = VKConfig.CLIENT_SECRET,
+        clientUserAgent: String? = null
     ): User {
         val trimmedCode = code?.trim()?.takeIf { it.isNotEmpty() }
         val trimmedCaptcha = captchaAnswer?.trim()?.takeIf { it.isNotEmpty() }
+        val agent = clientUserAgent?.takeIf { it.isNotBlank() } ?: state.userAgent
+        if (agent != state.userAgent) stateRef.set(state.copy(userAgent = agent))
         val body = FormBody.Builder()
             .add("grant_type", "password")
-            .add("client_id", VKConfig.CLIENT_ID)
-            .add("client_secret", VKConfig.CLIENT_SECRET)
+            .add("client_id", clientId)
+            .add("client_secret", clientSecret)
             .add("username", login.trim())
             .add("password", password)
             .add("scope", "audio,offline")

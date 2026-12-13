@@ -21,6 +21,42 @@ object VKConfig {
     const val VK_ANDROID_USER_AGENT =
         "VKAndroidApp/4.13.1-1206 (Android 4.4.3; SDK 19; armeabi; ; ru)"
 
+    const val VK_ADMIN_CLIENT_ID = "6121396"
+    const val VK_ADMIN_CLIENT_SECRET = "0p70HD16QQYM3HMc9QQM"
+    const val VK_ADMIN_USER_AGENT =
+        "VKAndroidApp/7.7-12206 (Android 11; SDK 30; arm64-v8a; samsung SM-G960F; ru; 1280x720)"
+
+    const val VK_IPHONE_CLIENT_ID = "3140623"
+    const val VK_IPHONE_CLIENT_SECRET = "VeWdmVclDCtn6ihuP1nt"
+    const val VK_IPHONE_USER_AGENT = "VKAndroidApp/8.78 (iPhone; iOS 16.7.2; Scale/3.00)"
+
+    const val VK_ANDROID_CLIENT_ID = "2274003"
+    const val VK_ANDROID_CLIENT_SECRET = "hHbZxrka2uZ6jB1inYsH"
+    const val VK_ANDROID9_USER_AGENT =
+        "VKAndroidApp/9.10-13456 (Android 13; SDK 33; arm64-v8a; google Pixel 6; ru; 2400x1080)"
+
+    data class PasswordClient(
+        val id: String,
+        val secret: String,
+        val userAgent: String,
+        val title: String
+    )
+
+    val passwordClients: Map<String, PasswordClient> = mapOf(
+        "password" to PasswordClient(
+            CLIENT_ID, CLIENT_SECRET, DEFAULT_USER_AGENT, "Kate Mobile"
+        ),
+        "password_vk_admin" to PasswordClient(
+            VK_ADMIN_CLIENT_ID, VK_ADMIN_CLIENT_SECRET, VK_ADMIN_USER_AGENT, "VK Admin"
+        ),
+        "password_vk_iphone" to PasswordClient(
+            VK_IPHONE_CLIENT_ID, VK_IPHONE_CLIENT_SECRET, VK_IPHONE_USER_AGENT, "VK iPhone"
+        ),
+        "password_vk_android" to PasswordClient(
+            VK_ANDROID_CLIENT_ID, VK_ANDROID_CLIENT_SECRET, VK_ANDROID9_USER_AGENT, "VK Android"
+        )
+    )
+
     const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 

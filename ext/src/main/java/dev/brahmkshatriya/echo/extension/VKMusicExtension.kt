@@ -195,38 +195,43 @@ class VKMusicExtension internal constructor(
         )
     }
 
-    override val forms: List<LoginClient.Form> = listOf(
-        LoginClient.Form(
-            key = "password",
-            label = "Логин и пароль",
-            icon = LoginClient.InputField.Type.Username,
-            inputFields = listOf(
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Username,
-                    key = "login",
-                    label = "Логин, телефон или email",
-                    isRequired = true
-                ),
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Password,
-                    key = "password",
-                    label = "Пароль",
-                    isRequired = true
-                ),
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Number,
-                    key = "code",
-                    label = "Код 2FA/SMS (если требуется)",
-                    isRequired = false
-                ),
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Misc,
-                    key = "captcha",
-                    label = "Капча / success_token (если требуется)",
-                    isRequired = false
-                )
+    private fun passwordForm(key: String, label: String) = LoginClient.Form(
+        key = key,
+        label = label,
+        icon = LoginClient.InputField.Type.Username,
+        inputFields = listOf(
+            LoginClient.InputField(
+                type = LoginClient.InputField.Type.Username,
+                key = "login",
+                label = "Логин, телефон или email",
+                isRequired = true
+            ),
+            LoginClient.InputField(
+                type = LoginClient.InputField.Type.Password,
+                key = "password",
+                label = "Пароль",
+                isRequired = true
+            ),
+            LoginClient.InputField(
+                type = LoginClient.InputField.Type.Number,
+                key = "code",
+                label = "Код 2FA/SMS (если требуется)",
+                isRequired = false
+            ),
+            LoginClient.InputField(
+                type = LoginClient.InputField.Type.Misc,
+                key = "captcha",
+                label = "Капча / success_token (если требуется)",
+                isRequired = false
             )
-        ),
+        )
+    )
+
+    override val forms: List<LoginClient.Form> = listOf(
+        passwordForm("password", "Логин и пароль (Kate Mobile)"),
+        passwordForm("password_vk_admin", "Логин и пароль (VK Admin)"),
+        passwordForm("password_vk_iphone", "Логин и пароль (VK iPhone)"),
+        passwordForm("password_vk_android", "Логин и пароль (VK Android)"),
         LoginClient.Form(
             key = "music_phone",
             label = "VK Music: телефон и код",
@@ -275,7 +280,14 @@ class VKMusicExtension internal constructor(
 
     override suspend fun onLogin(key: String, data: Map<String, String?>): List<User> =
         when (key) {
-            "password" -> {
+            in setOf(
+                "password",
+                "password_vk_admin",
+                "password_vk_iphone",
+                "password_vk_android"
+            ) -> {
+                val client = VKConfig.passwordClients[key]
+                    ?: VKConfig.passwordClients["password"]!!
                 val login = data["login"]?.trim().orEmpty()
                 val password = data["password"].orEmpty()
                 if (login.isBlank() || password.isBlank()) {
@@ -287,7 +299,10 @@ class VKMusicExtension internal constructor(
                         login = login,
                         password = password,
                         code = data["code"],
-                        captchaAnswer = data["captcha"]
+                        captchaAnswer = data["captcha"],
+                        clientId = client.id,
+                        clientSecret = client.secret,
+                        clientUserAgent = client.userAgent
                     )
                 )
             }
