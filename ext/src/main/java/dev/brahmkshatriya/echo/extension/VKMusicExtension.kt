@@ -18,12 +18,14 @@ import dev.brahmkshatriya.echo.common.models.Album
 import dev.brahmkshatriya.echo.common.models.EchoMediaItem
 import dev.brahmkshatriya.echo.common.models.Feed
 import dev.brahmkshatriya.echo.common.models.Lyrics
+import dev.brahmkshatriya.echo.common.models.Message
 import dev.brahmkshatriya.echo.common.models.NetworkRequest
 import dev.brahmkshatriya.echo.common.models.Playlist
 import dev.brahmkshatriya.echo.common.models.Shelf
 import dev.brahmkshatriya.echo.common.models.Streamable
 import dev.brahmkshatriya.echo.common.models.Track
 import dev.brahmkshatriya.echo.common.models.User
+import dev.brahmkshatriya.echo.common.providers.MessageFlowProvider
 import dev.brahmkshatriya.echo.common.settings.Setting
 import dev.brahmkshatriya.echo.common.settings.SettingCategory
 import dev.brahmkshatriya.echo.common.settings.SettingItem
@@ -37,6 +39,7 @@ import dev.brahmkshatriya.echo.extension.clients.VKLibraryFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKMediaClient
 import dev.brahmkshatriya.echo.extension.clients.VKSearchFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKTrackClient
+import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.OkHttpClient
 
 /**
@@ -55,11 +58,20 @@ class VKMusicExtension internal constructor(
 ) : ExtensionClient, SettingsChangeListenerClient,
     LoginClient.CustomInput, LoginClient.WebView, HomeFeedClient,
     SearchFeedClient, LibraryFeedClient, TrackClient, PlaylistClient,
-    AlbumClient, LyricsClient, SaveClient, ShareClient {
+    AlbumClient, LyricsClient, SaveClient, ShareClient, MessageFlowProvider {
 
     constructor() : this(OkHttpClient())
 
     private lateinit var setting: Settings
+    private var messageFlow: MutableSharedFlow<Message>? = null
+
+    override fun setMessageFlow(messageFlow: MutableSharedFlow<Message>) {
+        this.messageFlow = messageFlow
+    }
+
+    private suspend fun emitMessage(text: String) {
+        messageFlow?.emit(Message(text))
+    }
 
     internal val auth = VKAuthManager(httpClient)
     internal val api by lazy { VKApiService(auth, httpClient) }
@@ -281,9 +293,12 @@ class VKMusicExtension internal constructor(
             val candidates = listOfNotNull(data?.trim()?.trim('"'), url.url)
             val href = candidates.firstOrNull { it.contains("access_token=") }
                 ?: candidates.firstOrNull { it.contains("error=") }
-                ?: throw VKAuthException(
-                    "VK не вернул access_token. Закройте WebView и попробуйте войти по токену."
+            if (href == null) {
+                emitMessage(
+                    "VK не вернул access_token. Закройте WebView и войдите по токену."
                 )
+                return emptyList()
+            }
             val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1)
             if (token.isNullOrBlank()) {
                 val rawDescription = ERROR_DESCRIPTION_REGEX.find(href)
@@ -294,10 +309,18 @@ class VKMusicExtension internal constructor(
                 val reason = description
                     ?: ERROR_REGEX.find(href)?.groupValues?.getOrNull(1)
                     ?: "неизвестная ошибка"
-                throw VKAuthException("VK отклонил вход через WebView: $reason")
+                emitMessage("VK отклонил вход через WebView: $reason")
+                return emptyList()
             }
             val userId = USER_ID_REGEX.find(href)?.groupValues?.getOrNull(1).orEmpty()
-            return listOf(auth.loginWithWebToken(setting, token, userId))
+            return try {
+                listOf(auth.loginWithWebToken(setting, token, userId))
+            } catch (error: Exception) {
+                emitMessage(
+                    "Не удалось войти через WebView: ${error.message ?: "неизвестная ошибка"}"
+                )
+                emptyList()
+            }
         }
     }
 
