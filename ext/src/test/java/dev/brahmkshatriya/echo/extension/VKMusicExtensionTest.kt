@@ -18,26 +18,38 @@ class VKMusicExtensionTest {
     }
 
     @Test
-    fun testWebViewStopRegexRequiresTokenOrError() {
+    fun testWebViewStopRegexRequiresCodeOrError() {
         val server = FakeVKServer()
         val extension = extension(server, MockedSettings())
         val regex = extension.webViewRequest.stopUrlRegex
 
         assertTrue(
             regex.containsMatchIn(
-                "https://oauth.vk.com/blank.html#access_token=TOKEN&user_id=1"
+                "https://oauth.vk.com/blank.html?code=ABC&state=xyz"
             )
         )
         assertTrue(
             regex.containsMatchIn(
-                "https://oauth.vk.com/blank.html#error=access_denied"
+                "https://oauth.vk.com/blank.html?error=access_denied"
             )
         )
         assertFalse(regex.containsMatchIn("https://oauth.vk.com/blank.html"))
     }
 
     @Test
-    fun testWebViewOnStopWithoutTokenReturnsEmptyAndMessage() {
+    fun testWebViewInterceptRegexMatchesRedirect() {
+        val server = FakeVKServer()
+        val extension = extension(server, MockedSettings())
+        val regex = extension.webViewRequest.interceptUrlRegex
+
+        assertTrue(
+            regex.matches("https://oauth.vk.com/blank.html?code=ABC&state=xyz")
+        )
+        assertFalse(regex.matches("https://id.vk.com/auth?app_id=1"))
+    }
+
+    @Test
+    fun testWebViewOnStopWithoutCodeReturnsEmptyAndMessage() {
         val server = FakeVKServer()
         val extension = extension(server, MockedSettings())
         val messages = MutableSharedFlow<Message>(replay = 1, extraBufferCapacity = 1)
@@ -46,15 +58,14 @@ class VKMusicExtensionTest {
         val users = runCatching {
             runBlocking {
                 extension.webViewRequest.onStop(
-                    NetworkRequest("https://oauth.vk.com/blank.html"),
-                    null
+                    listOf(NetworkRequest("https://oauth.vk.com/blank.html"))
                 )
             }
         }.getOrNull()
 
         assertTrue(users.isNullOrEmpty())
         assertTrue(server.requests.isEmpty())
-        assertTrue(messages.replayCache.single().message.contains("access_token"))
+        assertTrue(messages.replayCache.single().message.contains("код авторизации"))
     }
 
     @Test
@@ -67,11 +78,12 @@ class VKMusicExtensionTest {
         val users = runCatching {
             runBlocking {
                 extension.webViewRequest.onStop(
-                    NetworkRequest(
-                        "https://oauth.vk.com/blank.html#error=access_denied" +
-                            "&error_description=User+denied+access"
-                    ),
-                    null
+                    listOf(
+                        NetworkRequest(
+                            "https://oauth.vk.com/blank.html?error=access_denied" +
+                                "&error_description=User+denied+access"
+                        )
+                    )
                 )
             }
         }.getOrNull()
@@ -81,10 +93,14 @@ class VKMusicExtensionTest {
     }
 
     @Test
-    fun testWebViewOnStopExchangesToken() {
+    fun testWebViewOnStopExchangesCode() {
         val server = FakeVKServer()
-        server.handler = {
-            """{"response":[{"id":42,"first_name":"Ivan","last_name":"Petrov"}]}"""
+        server.handler = { request ->
+            if (request.url.toString().contains("oauth.vk.com/access_token")) {
+                """{"access_token":"WEBTOKEN","user_id":42}"""
+            } else {
+                """{"response":[{"id":42,"first_name":"Ivan","last_name":"Petrov"}]}"""
+            }
         }
         val settings = MockedSettings(
             mapOf(VKAuthKeys.USER_AGENT to VKConfig.DEFAULT_USER_AGENT)
@@ -93,10 +109,11 @@ class VKMusicExtensionTest {
 
         val users = runBlocking {
             extension.webViewRequest.onStop(
-                NetworkRequest(
-                    "https://oauth.vk.com/blank.html#access_token=WEBTOKEN&user_id=42"
-                ),
-                null
+                listOf(
+                    NetworkRequest(
+                        "https://oauth.vk.com/blank.html?code=CODE123&state=xyz"
+                    )
+                )
             )
         }!!
 

@@ -12,10 +12,12 @@ class VKAuthManagerTest {
         val authResponses = ArrayDeque<String>()
         var profileResponse = PROFILE
         var validationResponse = """{"response":0}"""
+        var codeResponse = """{"access_token":"CODE_TOKEN","user_id":42}"""
 
         fun handle(request: FakeVKServer.Recorded): String {
             val url = request.url.toString()
             return when {
+                url.contains("oauth.vk.com/access_token") -> codeResponse
                 url.contains("oauth.vk.com/token") ->
                     authResponses.removeFirstOrNull() ?: error("No auth response queued")
 
@@ -165,6 +167,25 @@ class VKAuthManagerTest {
         }.exceptionOrNull()
         assertTrue(error is VKAuthException)
         assertTrue(auth.token.isBlank())
+    }
+
+    @Test
+    fun testOAuthCodeExchange() = runBlocking {
+        val router = Router()
+        val (server, auth) = setup(router)
+        val settings = MockedSettings()
+
+        val user = auth.loginWithOAuthCode(settings, "CODE123")
+
+        assertEquals("42", user.id)
+        assertEquals("CODE_TOKEN", auth.token)
+        assertEquals("CODE_TOKEN", settings.getString(VKAuthKeys.TOKEN))
+
+        val request = server.lastRequestTo("oauth.vk.com/access_token")!!
+        assertEquals("CODE123", request.query["code"])
+        assertEquals(VKConfig.CLIENT_ID, request.query["client_id"])
+        assertEquals(VKConfig.CLIENT_SECRET, request.query["client_secret"])
+        assertEquals(VKConfig.REDIRECT_URI, request.query["redirect_uri"])
     }
 
     @Test
