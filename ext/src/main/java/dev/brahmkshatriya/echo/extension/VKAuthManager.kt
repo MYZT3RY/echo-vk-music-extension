@@ -333,6 +333,7 @@ class VKAuthManager(
     suspend fun loginWithOAuthCode(settings: Settings, code: String): User {
         val cleanCode = code.trim()
         if (cleanCode.isBlank()) throw VKAuthException("VK не вернул код авторизации.")
+        println("VKMUSIC-DIAG exchange code length=${cleanCode.length}")
         val url = VKConfig.ACCESS_TOKEN_URL.toHttpUrl().newBuilder()
             .addQueryParameter("client_id", VKConfig.CLIENT_ID)
             .addQueryParameter("client_secret", VKConfig.CLIENT_SECRET)
@@ -351,10 +352,12 @@ class VKAuthManager(
         val accessToken = root.string("access_token")
         if (accessToken.isNullOrBlank()) {
             val description = root.string("error_description") ?: root.string("error")
+            println("VKMUSIC-DIAG exchange failed: ${root.string("error") ?: description}")
             throw VKAuthException(
                 "VK не выдал токен: ${description ?: "неизвестная ошибка"}"
             )
         }
+        println("VKMUSIC-DIAG exchange ok")
         return completeLogin(settings, accessToken, root.string("user_id").orEmpty())
     }
 

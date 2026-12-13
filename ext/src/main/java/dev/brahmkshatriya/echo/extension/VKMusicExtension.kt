@@ -285,11 +285,19 @@ class VKMusicExtension internal constructor(
         )
 
         // VK code-flow возвращает ?code=... в query — это видно в запросах WebView.
-        override val interceptUrlRegex = Regex("https://oauth\\.vk\\.com/blank\\.html.*")
-        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*(?:code=|error=)")
+        override val interceptUrlRegex = Regex(".*")
+        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*")
         override val dontCache = true
 
+        init {
+            println("VKMUSIC-DIAG webview start url=${VKConfig.WEB_LOGIN_URL}")
+        }
+
         override suspend fun onStop(requests: List<NetworkRequest>): List<User> {
+            println("VKMUSIC-DIAG onStop total=${requests.size}")
+            requests.map { it.url }
+                .filter { it.contains("blank.html") || it.contains("oauth.vk.com") || it.contains("id.vk.com") }
+                .forEach { println("VKMUSIC-DIAG req=${maskUrl(it)}") }
             val hrefs = requests.map { it.url }
             val href = hrefs.firstOrNull { it.contains("code=") }
                 ?: hrefs.firstOrNull { it.contains("error=") }
@@ -404,6 +412,10 @@ class VKMusicExtension internal constructor(
         private val CODE_REGEX = Regex("[?&]code=([^&]+)")
         private val ERROR_REGEX = Regex("[?&#]error=([^&]+)")
         private val ERROR_DESCRIPTION_REGEX = Regex("[?&#]error_description=([^&]+)")
+        private val SECRET_REGEX = Regex("(access_token|code|success_token)=([^&]+)")
+
+        private fun maskUrl(url: String): String =
+            url.replace(SECRET_REGEX, "$1=***")
     }
 }
 
