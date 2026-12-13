@@ -511,7 +511,15 @@ class VKAuthManager(
         val confirm = confirmRoot.objectOrNull("response")
             ?: throw VKAuthException("VK Music не подтвердил код.")
         val confirmedSid = confirm.string("sid") ?: current.musicSid
-        val has2fa = confirm.objectOrNull("profile")?.boolean("has_2fa") == true
+        val profileObject = confirm.objectOrNull("profile")
+        val confirmedUserId = profileObject?.long("id")?.toString()
+        val confirmedName = listOfNotNull(
+            profileObject?.string("first_name"),
+            profileObject?.string("last_name")
+        ).joinToString(" ").trim()
+        val confirmedPhoto = profileObject?.string("photo_200")
+        println("VKMUSIC-DIAG confirm profile keys=${profileObject?.keys}")
+        val has2fa = profileObject?.boolean("has_2fa") == true
         val silentRoot = postMusicForm(
             VKConfig.MUSIC_OAUTH_TOKEN_URL,
             mapOf(
@@ -561,10 +569,34 @@ class VKAuthManager(
         val (tokenRoot, tokenError) = executeJson(request)
         val root = tokenRoot ?: throw VKAuthException(tokenError ?: "Нет ответа VK Music.")
         root.checkMusic("получение аудио-токена")
+        println("VKMUSIC-DIAG moosic token keys=${root.keys}")
         val accessToken = root.string("access_token")
             ?: throw VKAuthException("VK Music не выдал аудио-токен.")
-        val profile = fetchProfile(accessToken, VKConfig.MUSIC_USER_AGENT)
-            ?: throw VKAuthException("Не удалось получить профиль по аудио-токену.")
+        val tokenUserId = root.string("user_id") ?: confirmedUserId
+        val fetchedProfile = fetchProfile(accessToken, VKConfig.MUSIC_USER_AGENT)
+        val profile = fetchedProfile ?: if (!tokenUserId.isNullOrBlank()) {
+            VKProfile(
+                id = tokenUserId,
+                name = confirmedName.ifBlank { "VK Music" },
+                cover = confirmedPhoto
+            )
+        } else {
+            null
+        }
+        if (profile == null) {
+            stateRef.set(
+                state.copy(
+                    musicDeviceId = "",
+                    musicAnonToken = "",
+                    musicSid = "",
+                    musicPhone = "",
+                    musicValidationType = ""
+                )
+            )
+            throw VKAuthException(
+                "Аудио-токен получен, но VK не отдал профиль. Запросите новый код и попробуйте снова."
+            )
+        }
         val completed = state.copy(
             token = accessToken,
             userAgent = VKConfig.MUSIC_USER_AGENT,
@@ -642,14 +674,9 @@ class VKAuthManager(
     }
 
     private suspend fun fetchProfile(token: String, userAgent: String): VKProfile? {
-        val version = if (userAgent.startsWith("SAK_")) {
-            VKConfig.MUSIC_API_VERSION
-        } else {
-            VKConfig.API_VERSION
-        }
         val url = (VKConfig.API_BASE + "users.get").toHttpUrl().newBuilder()
             .addQueryParameter("access_token", token)
-            .addQueryParameter("v", version)
+            .addQueryParameter("v", VKConfig.API_VERSION)
             .addQueryParameter("fields", "photo_200")
             .addQueryParameter("https", "1")
             .addQueryParameter("lang", VKConfig.LANG)
@@ -659,8 +686,21 @@ class VKAuthManager(
             .header("User-Agent", userAgent)
             .get()
             .build()
-        val root = executeJson(request).first ?: return null
-        val firstUser = root.arrayOrNull("response")?.firstOrNull() as? JsonObject ?: return null
+        val (root, error) = executeJson(request)
+        if (root == null) {
+            println("VKMUSIC-DIAG profile request error=$error")
+            return null
+        }
+        val vkError = root.objectOrNull("error")
+        if (vkError != null) {
+            println(
+                "VKMUSIC-DIAG profile VK error=" +
+                    "${vkError.int("error_code")}: ${vkError.string("error_msg")}"
+            )
+            return null
+        }
+        val firstUser = root.arrayOrNull("response")?.firstOrNull() as? JsonObject
+            ?: return null
         val id = firstUser.long("id")?.toString() ?: firstUser.string("id") ?: return null
         val name = listOfNotNull(firstUser.string("first_name"), firstUser.string("last_name"))
             .joinToString(" ")
