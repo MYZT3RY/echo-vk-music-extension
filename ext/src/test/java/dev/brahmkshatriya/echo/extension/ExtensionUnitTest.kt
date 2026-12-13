@@ -1,17 +1,11 @@
 package dev.brahmkshatriya.echo.extension
 
-import dev.brahmkshatriya.echo.common.clients.AlbumClient
-import dev.brahmkshatriya.echo.common.clients.ExtensionClient
-import dev.brahmkshatriya.echo.common.clients.HomeFeedClient
-import dev.brahmkshatriya.echo.common.clients.LoginClient
-import dev.brahmkshatriya.echo.common.clients.RadioClient
-import dev.brahmkshatriya.echo.common.clients.SearchFeedClient
-import dev.brahmkshatriya.echo.common.clients.TrackClient
 import dev.brahmkshatriya.echo.common.models.Feed.Companion.loadAll
 import dev.brahmkshatriya.echo.common.models.Feed.Companion.pagedDataOfFirst
 import dev.brahmkshatriya.echo.common.models.Shelf
+import dev.brahmkshatriya.echo.common.models.Streamable
 import dev.brahmkshatriya.echo.common.models.Track
-import dev.brahmkshatriya.echo.common.models.User
+import dev.brahmkshatriya.echo.common.settings.SettingCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -21,66 +15,99 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import kotlin.system.measureTimeMillis
 
+/**
+ * Интеграционные тесты расширения.
+ *
+ * Живые тесты VK требуют токен и пропускаются, если он не задан:
+ * `set VK_ACCESS_TOKEN=...` (или `-DVK_ACCESS_TOKEN=...`).
+ */
 @OptIn(DelicateCoroutinesApi::class)
 @ExperimentalCoroutinesApi
 class ExtensionUnitTest {
-    private val extension: ExtensionClient = TestExtension()
+    private val liveToken: String? =
+        System.getenv("VK_ACCESS_TOKEN") ?: System.getProperty("VK_ACCESS_TOKEN")
+    private val extension = VKMusicExtension()
     private val searchQuery = "Skrillex"
-    private val user = User("", "Test User")
+    private val settings = MockedSettings(
+        if (liveToken.isNullOrBlank()) emptyMap()
+        else mapOf(
+            VKAuthKeys.TOKEN to liveToken,
+            VKAuthKeys.USER_AGENT to VKConfig.DEFAULT_USER_AGENT
+        )
+    )
+
+    private fun requireLiveToken() {
+        assumeTrue(
+            "Set VK_ACCESS_TOKEN environment/system property to run live VK tests",
+            !liveToken.isNullOrBlank()
+        )
+    }
+
+    @Test
+    fun testSettingItems() = runBlocking {
+        val items = extension.getSettingItems()
+        assertTrue(items.isNotEmpty())
+        assertTrue(items.any { it is SettingCategory })
+    }
 
     @Test
     fun testEmptySearch() = testIn("Testing Empty Search") {
-        if (extension !is SearchFeedClient) error("SearchFeedClient is not implemented")
-        val search = extension.loadSearchFeed("").pagedDataOfFirst().loadPage(null).data
-        search.forEach {
-            println(it)
-        }
+        requireLiveToken()
+        val shelves = extension.loadSearchFeed("").pagedDataOfFirst().loadPage(null).data
+        assertTrue(shelves.isEmpty())
     }
 
     @Test
     fun testSearch() = testIn("Testing Search") {
-        if (extension !is SearchFeedClient) error("SearchFeedClient is not implemented")
-        println("Searching  : $searchQuery")
+        requireLiveToken()
+        println("Searching : $searchQuery")
         val feed = extension.loadSearchFeed(searchQuery)
         println("Tabs : ${feed.tabs}")
-        feed.pagedDataOfFirst().loadPage(null).data.forEach {
-            println(it)
-        }
+        val shelves = feed.pagedDataOfFirst().loadPage(null).data
+        assertTrue(shelves.isNotEmpty())
+        shelves.forEach { println(it) }
     }
 
     @Test
     fun testHomeFeed() = testIn("Testing Home Feed") {
-        if (extension !is HomeFeedClient) error("HomeFeedClient is not implemented")
+        requireLiveToken()
         val feed = extension.loadHomeFeed()
+        val shelves = feed.pagedDataOfFirst().loadPage(null).data
         println("Tabs : ${feed.tabs}")
-        feed.pagedDataOfFirst().loadPage(null).data.forEach {
-            println(it)
-        }
+        shelves.forEach { println(it) }
     }
 
-    private suspend fun searchTrack(q: String? = null): Track {
-        if (extension !is SearchFeedClient) error("SearchFeedClient is not implemented")
-        val query = q ?: searchQuery
-        println("Searching : $query")
-        val track = extension.loadSearchFeed(searchQuery).pagedDataOfFirst().loadAll()
-            .firstNotNullOfOrNull {
-                when (it) {
-                    is Shelf.Item -> it.media as? Track
-                    is Shelf.Lists.Tracks -> it.list.firstOrNull()
-                    is Shelf.Lists.Items -> it.list.firstOrNull() as? Track
-                    else -> null
-                }
+    @Test
+    fun testLibraryFeed() = testIn("Testing Library Feed") {
+        requireLiveToken()
+        val feed = extension.loadLibraryFeed()
+        val shelves = feed.pagedDataOfFirst().loadPage(null).data
+        shelves.forEach { println(it) }
+    }
+
+    private suspend fun searchTrack(): Track {
+        val shelves = extension.loadSearchFeed(searchQuery)
+            .pagedDataOfFirst()
+            .loadAll()
+        return shelves.firstNotNullOfOrNull { shelf ->
+            when (shelf) {
+                is Shelf.Item -> shelf.media as? Track
+                is Shelf.Lists.Tracks -> shelf.list.firstOrNull()
+                is Shelf.Lists.Items -> shelf.list.firstOrNull() as? Track
+                else -> null
             }
-        return track ?: error("Track not found, try a different search query")
+        } ?: error("Track not found, try a different search query")
     }
 
     @Test
     fun testTrackGet() = testIn("Testing Track Get") {
-        if (extension !is TrackClient) error("TrackClient is not implemented")
+        requireLiveToken()
         val search = searchTrack()
         measureTimeMillis {
             val track = extension.loadTrack(search, false)
@@ -90,53 +117,24 @@ class ExtensionUnitTest {
 
     @Test
     fun testTrackStream() = testIn("Testing Track Stream") {
-        if (extension !is TrackClient) error("TrackClient is not implemented")
+        requireLiveToken()
         val search = searchTrack()
         measureTimeMillis {
             val track = extension.loadTrack(search, false)
-            val streamable = track.servers.firstOrNull() ?: error("Track does not streamable")
+            val streamable = track.servers.firstOrNull() ?: error("Track has no streamable")
             val stream = extension.loadStreamableMedia(streamable, false)
+            assertTrue(stream is Streamable.Media.Server)
             println(stream)
         }.also { println("time : $it") }
     }
 
     @Test
-    fun testTrackRadio() = testIn("Testing Track Radio") {
-        if (extension !is TrackClient) error("TrackClient is not implemented")
-        if (extension !is RadioClient) error("RadioClient is not implemented")
-        val track = extension.loadTrack(searchTrack(), false)
-        val radio = extension.radio(track, null)
-        val radioTracks = extension.loadTracks(radio).loadAll()
-        radioTracks.forEach {
-            println(it)
-        }
+    fun testShareTrack() = testIn("Testing Share") {
+        val track = Track(id = "123_456", title = "Test")
+        val url = extension.onShare(track)
+        assertTrue(url.contains("123_456"))
+        println(url)
     }
-
-    @Test
-    fun testTrackShelves() = testIn("Testing Track Shelves") {
-        if (extension !is TrackClient) error("TrackClient is not implemented")
-        val track = extension.loadTrack(searchTrack(), false)
-        val mediaItems = extension.loadFeed(track)?.pagedDataOfFirst()?.loadPage(null)?.data
-        if (mediaItems.isNullOrEmpty()) println("No shelves found for track")
-        else mediaItems.forEach {
-            println(it)
-        }
-    }
-
-    @Test
-    fun testAlbumGet() = testIn("Testing Album Get") {
-        if (extension !is TrackClient) error("TrackClient is not implemented")
-        val small = extension.loadTrack(searchTrack(), false).album ?: error("Track has no album")
-        if (extension !is AlbumClient) error("AlbumClient is not implemented")
-        val album = extension.loadAlbum(small)
-        println(album)
-        val tracks = extension.loadTracks(album)?.loadAll()
-        if (tracks.isNullOrEmpty()) println("No tracks found for album")
-        else tracks.forEach {
-            println(it)
-        }
-    }
-
 
     // Test Setup
     private val mainThreadSurrogate = newSingleThreadContext("UI thread")
@@ -144,17 +142,17 @@ class ExtensionUnitTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(mainThreadSurrogate)
-        extension.setSettings(MockedSettings())
+        extension.setSettings(settings)
         runBlocking {
             extension.onInitialize()
             extension.onExtensionSelected()
-            if (extension is LoginClient) extension.setLoginUser(user)
+            extension.setLoginUser(null)
         }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain() // reset the main dispatcher to the original Main dispatcher
+        Dispatchers.resetMain()
         mainThreadSurrogate.close()
     }
 
