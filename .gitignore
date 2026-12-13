@@ -1,9 +1,13 @@
 *.iml
 .gradle
 .idea
+.run
 .DS_Store
 /build
 /captures
 .externalNativeBuild
 .cxx
 local.properties
+*.jks
+*.keystore
+keystore.properties

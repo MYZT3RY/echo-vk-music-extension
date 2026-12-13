@@ -137,8 +137,14 @@ ext/src/main/java/dev/brahmkshatriya/echo/extension/
 
 ## Сборка и проверка
 
-Требования: JDK 17, Gradle Wrapper (уже в репозитории). Для сборки `.eapk`
-нужен Android SDK (compileSdk 36).
+Требования: JDK 17, Gradle Wrapper (уже в репозитории), Android SDK
+(compileSdk 36). Укажите путь к SDK в `local.properties` (файл не коммитится):
+
+```properties
+sdk.dir=C:/Users/<user>/AppData/Local/Android/Sdk
+```
+
+Либо задайте переменную окружения `ANDROID_HOME`.
 
 ```bash
 # Юнит-тесты расширения
@@ -181,6 +187,10 @@ extRepoUrl=https://github.com/MYZT3RY/echo-vk-music-extension
 extUpdateUrl=https://api.github.com/repos/MYZT3RY/echo-vk-music-extension/releases
 ```
 
+`extDescription` хранится в виде Unicode-escape (`\u...`): Gradle читает
+`gradle.properties` как ISO-8859-1, поэтому обычная кириллица превращается в
+«кракозябры» в манифесте расширения.
+
 Перед публикацией замените `extAuthor`, `extRepoUrl` и `extUpdateUrl` на свои.
 `extUpdateUrl` должен указывать на GitHub Releases API — тогда Echo сможет
 проверять обновления.
@@ -193,15 +203,34 @@ extUpdateUrl=https://api.github.com/repos/MYZT3RY/echo-vk-music-extension/releas
 
 Для работы workflow в настройках репозитория нужно:
 
-1. Разрешить `Read & write permissions` для Actions.
-2. Сгенерировать keystore.
-3. Добавить секреты:
-   - `KEYSTORE_B64` — keystore в base64;
-   - `PASSWORD` — пароль keystore.
+1. Открыть **Settings → Actions → General → Workflow permissions** и выбрать
+   **Read and write permissions** (workflow также запрашивает `contents: write`).
+2. Сгенерировать keystore для подписи релизов. Файл не коммитится — он уже
+   исключён в `.gitignore`:
+   ```bash
+   keytool -genkeypair -v \
+     -keystore release-key.jks \
+     -alias key0 \
+     -keyalg RSA -keysize 2048 -validity 10000 \
+     -storepass <PASSWORD> -keypass <PASSWORD> \
+     -dname "CN=MYZT3RY, OU=Echo, O=VK Music, C=RU"
+   ```
+3. Получить base64 keystore. Windows PowerShell:
+   ```powershell
+   [Convert]::ToBase64String(
+     [IO.File]::ReadAllBytes("release-key.jks")
+   ) | Set-Content KEYSTORE_B64.txt
+   ```
+   Linux/macOS: `base64 -w0 release-key.jks > KEYSTORE_B64.txt`.
+4. Добавить в **Settings → Secrets and variables → Actions** два секрета:
+   - `KEYSTORE_B64` — содержимое `KEYSTORE_B64.txt`;
+   - `PASSWORD` — пароль keystore и ключа (`<PASSWORD>` из команды выше).
+5. Сохранить пароль в надёжном месте: без него нельзя выпускать обновления
+   поверх уже установленного расширения.
 
-Релиз создаётся с тегом `v<короткий-хеш-коммита>`, а в описании релиза
-указывается сообщение коммита. Артефакт лежит по пути
-`vkmusic-<хеш>.eapk`.
+После пуша в `main`/`master` workflow соберёт подписанный `.eapk` и создаст
+GitHub Release. Тег — `v<короткий-хеш-коммита>`, описание — сообщение коммита,
+артефакт — `vkmusic-<хеш>.eapk`.
 
 ## Ограничения и предостережения
 

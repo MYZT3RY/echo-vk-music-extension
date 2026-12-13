@@ -1,10 +1,13 @@
-name: nightly
+name: build
 
 on:
   push:
     branches:
       - main
       - master
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -20,6 +23,12 @@ jobs:
           java-version: 17
           cache: 'gradle'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
       - name: Cook Variables from gradle.properties
         run : |
           name=$(grep '^extName=' gradle.properties | cut -d'=' -f2)
@@ -31,7 +40,7 @@ jobs:
         run: |
           version=$( echo ${{ github.event.head_commit.id }} | cut -c1-7 )
           echo "VERSION=v$version" >> $GITHUB_ENV
-          echo -e "## ${{ env.NAME }}\n${{ github.event.head_commit.message }}" > commit.txt
+          echo -e "## $NAME\n${{ github.event.head_commit.message }}" > commit.txt
           echo "APP_PATH=app/build/${{ env.TAG }}-$version.eapk" >> $GITHUB_ENV
           echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $GITHUB_WORKSPACE/signing-key.jks
           chmod +x ./gradlew
