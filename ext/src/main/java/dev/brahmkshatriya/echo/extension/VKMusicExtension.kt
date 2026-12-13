@@ -284,11 +284,10 @@ class VKMusicExtension internal constructor(
             headers = mapOf("User-Agent" to VKConfig.BROWSER_USER_AGENT)
         )
 
-        // VK code-flow возвращает code на oauth.vk.ru или oauth.vk.com,
-        // в query (?code=) или во фрагменте (#code=).
+        // Web-клиент VK отдаёт access_token во фрагменте (#access_token=...).
+        // Echo присылает URL навигации с фрагментом в requests.
         override val interceptUrlRegex = Regex("https://oauth\\.vk\\.(?:com|ru)/blank\\.html.*")
-        override val stopUrlRegex =
-            Regex("oauth\\.vk\\.(?:com|ru)/blank\\.html.*(?:[#?&]code=|[#?&]error=)")
+        override val stopUrlRegex = Regex("oauth\\.vk\\.(?:com|ru)/blank\\.html.*")
         override val dontCache = true
 
         init {
@@ -301,17 +300,16 @@ class VKMusicExtension internal constructor(
                 .filter { it.contains("blank.html") || it.contains("oauth.vk.com") || it.contains("id.vk.com") }
                 .forEach { println("VKMUSIC-DIAG req=${maskUrl(it)}") }
             val hrefs = requests.map { it.url }
-            val href = hrefs.firstOrNull { it.contains("code=") }
+            val href = hrefs.firstOrNull { it.contains("access_token=") }
                 ?: hrefs.firstOrNull { it.contains("error=") }
             if (href == null) {
                 emitMessage(
-                    "VK не вернул код авторизации. Закройте WebView и войдите по токену."
+                    "VK не вернул access_token. Закройте WebView и войдите по токену."
                 )
                 return emptyList()
             }
-            val code = CODE_REGEX.find(href)?.groupValues?.getOrNull(1)
-                ?.let { decodeUrlPart(it) }
-            if (code.isNullOrBlank()) {
+            val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1)
+            if (token.isNullOrBlank()) {
                 val rawDescription = ERROR_DESCRIPTION_REGEX.find(href)
                     ?.groupValues?.getOrNull(1)
                 val description = rawDescription?.let { decodeUrlPart(it) }
@@ -321,10 +319,9 @@ class VKMusicExtension internal constructor(
                 emitMessage("VK отклонил вход через WebView: $reason")
                 return emptyList()
             }
-            val host = Regex("^https?://([^/]+)/").find(href)?.groupValues?.getOrNull(1)
-                ?: "oauth.vk.com"
+            val userId = USER_ID_REGEX.find(href)?.groupValues?.getOrNull(1).orEmpty()
             return try {
-                listOf(auth.loginWithOAuthCode(setting, code, host))
+                listOf(auth.loginWithWebToken(setting, token, userId))
             } catch (error: Exception) {
                 emitMessage(
                     "Не удалось войти через WebView: ${error.message ?: "неизвестная ошибка"}"
@@ -413,7 +410,8 @@ class VKMusicExtension internal constructor(
     }
 
     companion object {
-        private val CODE_REGEX = Regex("[#?&]code=([^&]+)")
+        private val ACCESS_TOKEN_REGEX = Regex("[#?&]access_token=([^&]+)")
+        private val USER_ID_REGEX = Regex("[#?&]user_id=([^&]+)")
         private val ERROR_REGEX = Regex("[#?&]error=([^&]+)")
         private val ERROR_DESCRIPTION_REGEX = Regex("[#?&]error_description=([^&]+)")
         private val SECRET_REGEX = Regex("(access_token|code|success_token)=([^&]+)")

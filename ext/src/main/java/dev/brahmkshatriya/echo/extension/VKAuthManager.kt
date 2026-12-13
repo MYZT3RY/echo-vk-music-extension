@@ -401,8 +401,8 @@ class VKAuthManager(
     suspend fun loginWithWebToken(settings: Settings, token: String, userIdFromUrl: String): User {
         val cleanToken = token.trim()
         if (cleanToken.isBlank()) throw VKAuthException("VK не вернул access_token.")
-        val agent = settings.getString(VKAuthKeys.USER_AGENT)?.takeIf { it.isNotBlank() }
-            ?: state.userAgent
+        // Web-клиент VK выдаёт токен для браузерного клиента.
+        val agent = VKConfig.BROWSER_USER_AGENT
         stateRef.set(state.copy(token = cleanToken, userAgent = agent))
         val profile = fetchProfile(cleanToken, agent)
             ?: userIdFromUrl.takeIf { it.isNotBlank() }?.let { VKProfile(it, "VK $it", null) }

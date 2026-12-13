@@ -167,6 +167,12 @@ class VKApiService(
                 .url(VKConfig.API_BASE + method)
                 .header("User-Agent", auth.userAgent)
                 .header("Accept", "application/json")
+                .apply {
+                    if (auth.userAgent.contains("Mozilla")) {
+                        header("Origin", "https://vk.com")
+                        header("Referer", "https://vk.com/")
+                    }
+                }
                 .post(form)
                 .build()
         } else {
@@ -181,6 +187,12 @@ class VKApiService(
                 .url(url)
                 .header("User-Agent", auth.userAgent)
                 .header("Accept", "application/json")
+                .apply {
+                    if (auth.userAgent.contains("Mozilla")) {
+                        header("Origin", "https://vk.com")
+                        header("Referer", "https://vk.com/")
+                    }
+                }
                 .get()
                 .build()
         }

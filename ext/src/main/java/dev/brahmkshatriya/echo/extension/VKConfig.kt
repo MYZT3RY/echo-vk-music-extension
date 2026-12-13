@@ -29,17 +29,19 @@ object VKConfig {
     const val ACCESS_TOKEN_URL = "https://oauth.vk.com/access_token"
     const val ACCESS_TOKEN_URL_RU = "https://oauth.vk.ru/access_token"
 
+    // Web-клиент VK. По данным сторонних VK Music клиентов (2026)
+    // только его implicit-flow токен сохраняет доступ к audio.*.
+    const val WEB_CLIENT_ID = "6287487"
+    const val WEB_SCOPE = "1073737727"
+
     /**
-     * OAuth-страница входа через WebView Echo.
-     *
-     * Используется code-flow: VK возвращает `?code=...` в query-строке,
-     * которую Echo может перехватить. Implicit-flow кладёт токен во фрагмент
-     * (`#access_token=...`), а фрагмент в HTTP-запросах не передаётся,
-     * поэтому из WebView Echo его прочитать нельзя.
+     * OAuth implicit-flow web-клиента VK.
+     * Токен приходит во фрагменте (`#access_token=...`), который Echo
+     * получает из URL навигации WebView.
      */
     const val WEB_LOGIN_URL =
-        "https://oauth.vk.com/authorize?client_id=$CLIENT_ID&scope=audio,offline" +
-            "&redirect_uri=$REDIRECT_URI&display=mobile&response_type=code&revoke=1&v=$API_VERSION"
+        "https://oauth.vk.com/authorize?client_id=$WEB_CLIENT_ID&scope=$WEB_SCOPE" +
+            "&redirect_uri=$REDIRECT_URI&display=mobile&response_type=token&revoke=1&v=$API_VERSION"
 
     /** Пары «название в настройках» — «значение User-Agent». */
     val userAgents: List<Pair<String, String>> = listOf(
