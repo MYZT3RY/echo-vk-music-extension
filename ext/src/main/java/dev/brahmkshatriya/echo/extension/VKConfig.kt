@@ -25,14 +25,19 @@ object VKConfig {
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     const val REDIRECT_URI = "https://oauth.vk.com/blank.html"
+    const val ACCESS_TOKEN_URL = "https://oauth.vk.com/access_token"
 
     /**
-     * Implicit OAuth-страница для входа через WebView Echo.
-     * Капча и двухфакторная аутентификация в этом режиме решаются средствами самой страницы VK.
+     * OAuth-страница входа через WebView Echo.
+     *
+     * Используется code-flow: VK возвращает `?code=...` в query-строке,
+     * которую Echo может перехватить. Implicit-flow кладёт токен во фрагмент
+     * (`#access_token=...`), а фрагмент в HTTP-запросах не передаётся,
+     * поэтому из WebView Echo его прочитать нельзя.
      */
     const val WEB_LOGIN_URL =
         "https://oauth.vk.com/authorize?client_id=$CLIENT_ID&scope=audio,offline" +
-            "&redirect_uri=$REDIRECT_URI&display=mobile&response_type=token&revoke=1&v=$API_VERSION"
+            "&redirect_uri=$REDIRECT_URI&display=mobile&response_type=code&revoke=1&v=$API_VERSION"
 
     /** Пары «название в настройках» — «значение User-Agent». */
     val userAgents: List<Pair<String, String>> = listOf(

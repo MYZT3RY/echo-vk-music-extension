@@ -330,6 +330,34 @@ class VKAuthManager(
         return completed.toUser()
     }
 
+    suspend fun loginWithOAuthCode(settings: Settings, code: String): User {
+        val cleanCode = code.trim()
+        if (cleanCode.isBlank()) throw VKAuthException("VK не вернул код авторизации.")
+        val url = VKConfig.ACCESS_TOKEN_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("client_id", VKConfig.CLIENT_ID)
+            .addQueryParameter("client_secret", VKConfig.CLIENT_SECRET)
+            .addQueryParameter("redirect_uri", VKConfig.REDIRECT_URI)
+            .addQueryParameter("code", cleanCode)
+            .addQueryParameter("v", VKConfig.API_VERSION)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", state.userAgent)
+            .get()
+            .build()
+        val result = executeJson(request)
+        val root = result.first
+            ?: throw VKAuthException(result.second ?: "Не удалось обменять код на токен.")
+        val accessToken = root.string("access_token")
+        if (accessToken.isNullOrBlank()) {
+            val description = root.string("error_description") ?: root.string("error")
+            throw VKAuthException(
+                "VK не выдал токен: ${description ?: "неизвестная ошибка"}"
+            )
+        }
+        return completeLogin(settings, accessToken, root.string("user_id").orEmpty())
+    }
+
     suspend fun loginWithWebToken(settings: Settings, token: String, userIdFromUrl: String): User {
         val cleanToken = token.trim()
         if (cleanToken.isBlank()) throw VKAuthException("VK не вернул access_token.")

@@ -278,61 +278,41 @@ class VKMusicExtension internal constructor(
             else -> throw ClientException.NotSupported("login:$key")
         }
 
-    override val webViewRequest = object : WebViewRequest.Evaluate<List<User>> {
+    override val webViewRequest = object : WebViewRequest.Headers<List<User>> {
         override val initialUrl = NetworkRequest(
             url = VKConfig.WEB_LOGIN_URL,
             headers = mapOf("User-Agent" to VKConfig.BROWSER_USER_AGENT)
         )
 
-        // Срабатываем только когда в URL уже есть токен или ошибка.
-        // Иначе WebView может остановиться на пустом blank.html и Echo упадёт.
-        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*(?:access_token=|error=)")
+        // VK code-flow возвращает ?code=... в query — это видно в запросах WebView.
+        override val interceptUrlRegex = Regex("https://oauth\\.vk\\.com/blank\\.html.*")
+        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*(?:code=|error=)")
         override val dontCache = true
 
-        // Запоминаем URL с токеном как можно раньше: VK может очистить hash.
-        override val javascriptToEvaluateOnPageStart = """
-            function() {
-                window.__vkLocation = window.location.href;
-                const capture = () => {
-                    const href = window.location.href;
-                    if (href.includes('access_token=') || href.includes('error=')) {
-                        window.__vkLocation = href;
-                    }
-                };
-                capture();
-                setInterval(capture, 100);
-            }
-        """.trimIndent()
-
-        override val javascriptToEvaluate =
-            "function() { return window.__vkLocation || window.location.href; }"
-
-        override suspend fun onStop(url: NetworkRequest, data: String?): List<User> {
-            val candidates = listOfNotNull(data?.trim()?.trim('"'), url.url)
-            val href = candidates.firstOrNull { it.contains("access_token=") }
-                ?: candidates.firstOrNull { it.contains("error=") }
+        override suspend fun onStop(requests: List<NetworkRequest>): List<User> {
+            val hrefs = requests.map { it.url }
+            val href = hrefs.firstOrNull { it.contains("code=") }
+                ?: hrefs.firstOrNull { it.contains("error=") }
             if (href == null) {
                 emitMessage(
-                    "VK не вернул access_token. Закройте WebView и войдите по токену."
+                    "VK не вернул код авторизации. Закройте WebView и войдите по токену."
                 )
                 return emptyList()
             }
-            val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1)
-            if (token.isNullOrBlank()) {
+            val code = CODE_REGEX.find(href)?.groupValues?.getOrNull(1)
+                ?.let { decodeUrlPart(it) }
+            if (code.isNullOrBlank()) {
                 val rawDescription = ERROR_DESCRIPTION_REGEX.find(href)
                     ?.groupValues?.getOrNull(1)
-                val description = rawDescription?.let {
-                    runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
-                }
+                val description = rawDescription?.let { decodeUrlPart(it) }
                 val reason = description
                     ?: ERROR_REGEX.find(href)?.groupValues?.getOrNull(1)
                     ?: "неизвестная ошибка"
                 emitMessage("VK отклонил вход через WebView: $reason")
                 return emptyList()
             }
-            val userId = USER_ID_REGEX.find(href)?.groupValues?.getOrNull(1).orEmpty()
             return try {
-                listOf(auth.loginWithWebToken(setting, token, userId))
+                listOf(auth.loginWithOAuthCode(setting, code))
             } catch (error: Exception) {
                 emitMessage(
                     "Не удалось войти через WebView: ${error.message ?: "неизвестная ошибка"}"
@@ -340,6 +320,9 @@ class VKMusicExtension internal constructor(
                 emptyList()
             }
         }
+
+        private fun decodeUrlPart(value: String): String =
+            runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
     }
 
     override fun setLoginUser(user: User?) {
@@ -418,10 +401,9 @@ class VKMusicExtension internal constructor(
     }
 
     companion object {
-        private val ACCESS_TOKEN_REGEX = Regex("[#&?]access_token=([^&]+)")
-        private val USER_ID_REGEX = Regex("[#&?]user_id=([^&]+)")
-        private val ERROR_REGEX = Regex("[#&?]error=([^&]+)")
-        private val ERROR_DESCRIPTION_REGEX = Regex("[#&?]error_description=([^&]+)")
+        private val CODE_REGEX = Regex("[?&]code=([^&]+)")
+        private val ERROR_REGEX = Regex("[?&#]error=([^&]+)")
+        private val ERROR_DESCRIPTION_REGEX = Regex("[?&#]error_description=([^&]+)")
     }
 }
 
