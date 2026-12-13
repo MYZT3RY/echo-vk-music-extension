@@ -113,6 +113,26 @@ class VKAuthManagerTest {
     }
 
     @Test
+    fun testFloodControlWithHttp401KeepsVkMessage() {
+        val router = Router()
+        router.authResponses.add(
+            """{"error":"9;Flood control","error_description":"Too many password attempts. Use another login method.","error_type":"password_bruteforce_attempt"}"""
+        )
+        val server = FakeVKServer()
+        server.handler = router::handle
+        server.statusCode = { if (it.url.toString().contains("oauth.vk.com/token")) 401 else 200 }
+        val auth = VKAuthManager(server.client())
+
+        val error = runCatching {
+            runBlocking { auth.loginWithPassword(MockedSettings(), "user", "pass", null, null) }
+        }.exceptionOrNull()
+
+        assertTrue("Expected VKAuthException, got $error", error is VKAuthException)
+        assertTrue(error!!.message!!.contains("ограничил", ignoreCase = true))
+        assertTrue(error.message!!.contains("Too many password attempts", ignoreCase = true))
+    }
+
+    @Test
     fun testInvalidPassword() {
         val router = Router()
         router.authResponses.add(

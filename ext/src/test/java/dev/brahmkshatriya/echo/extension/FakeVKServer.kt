@@ -33,6 +33,7 @@ class FakeVKServer : Interceptor {
     val requests = CopyOnWriteArrayList<Recorded>()
 
     var handler: (Recorded) -> String = { """{"response":{}}""" }
+    var statusCode: (Recorded) -> Int = { 200 }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -44,7 +45,7 @@ class FakeVKServer : Interceptor {
         return Response.Builder()
             .request(request)
             .protocol(Protocol.HTTP_1_1)
-            .code(200)
+            .code(statusCode(recorded))
             .message("OK")
             .body(payload.toResponseBody("application/json".toMediaType()))
             .build()

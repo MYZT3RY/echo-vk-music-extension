@@ -69,6 +69,24 @@ class VKApiServiceTest {
     }
 
     @Test
+    fun testAuthorizationErrorWithHttp401ResetsSession() {
+        val server = FakeVKServer()
+        server.statusCode = { 401 }
+        server.handler = {
+            """{"error":{"error_code":5,"error_msg":"User authorization failed"}}"""
+        }
+        val auth = auth(server)
+        val api = service(server, auth)
+
+        val error = runCatching {
+            runBlocking { api.getMyAudio(0, 100) }
+        }.exceptionOrNull()
+
+        assertTrue(error is ClientException.Unauthorized)
+        assertTrue(auth.token.isBlank())
+    }
+
+    @Test
     fun testTooManyRequestsIsRetried() {
         val server = FakeVKServer()
         var calls = 0
