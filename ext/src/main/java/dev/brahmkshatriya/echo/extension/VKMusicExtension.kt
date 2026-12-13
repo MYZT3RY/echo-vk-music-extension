@@ -287,7 +287,25 @@ class VKMusicExtension internal constructor(
         // Срабатываем только когда в URL уже есть токен или ошибка.
         // Иначе WebView может остановиться на пустом blank.html и Echo упадёт.
         override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*(?:access_token=|error=)")
-        override val javascriptToEvaluate = "function() { return window.location.href; }"
+        override val dontCache = true
+
+        // Запоминаем URL с токеном как можно раньше: VK может очистить hash.
+        override val javascriptToEvaluateOnPageStart = """
+            function() {
+                window.__vkLocation = window.location.href;
+                const capture = () => {
+                    const href = window.location.href;
+                    if (href.includes('access_token=') || href.includes('error=')) {
+                        window.__vkLocation = href;
+                    }
+                };
+                capture();
+                setInterval(capture, 100);
+            }
+        """.trimIndent()
+
+        override val javascriptToEvaluate =
+            "function() { return window.__vkLocation || window.location.href; }"
 
         override suspend fun onStop(url: NetworkRequest, data: String?): List<User> {
             val candidates = listOfNotNull(data?.trim()?.trim('"'), url.url)
