@@ -114,10 +114,6 @@ class VKApiService(
         post: Boolean = false
     ): JsonElement {
         auth.requireToken()
-        println(
-            "VKMUSIC-DIAG api=$method params=" +
-                params.entries.joinToString { "${it.key}=${it.value}" }
-        )
         var attempt = 0
         while (true) {
             rateLimiter.acquire()
@@ -130,10 +126,6 @@ class VKApiService(
                     retryDelay(700L * attempt)
                     continue
                 }
-                println(
-                    "VKMUSIC-DIAG api error=$method code=$code " +
-                        "msg=${error.string("error_msg")}"
-                )
                 handleError(error)
             }
             return root["response"] ?: throw VKApiException(-1, "VK не вернул поле response")
@@ -147,20 +139,10 @@ class VKApiService(
     ): JsonObject {
         val allParams = linkedMapOf<String, Any?>(
             "access_token" to auth.token,
-            "v" to if (auth.userAgent.startsWith("SAK_")) {
-                VKConfig.MUSIC_API_VERSION
-            } else {
-                VKConfig.API_VERSION
-            },
+            "v" to VKConfig.API_VERSION,
             "lang" to VKConfig.LANG,
             "https" to 1
         )
-        if (auth.userAgent.startsWith("SAK_")) {
-            allParams["api_id"] = VKConfig.MUSIC_API_ID
-            auth.state.musicDeviceId.takeIf { it.isNotBlank() }?.let {
-                allParams["device_id"] = it
-            }
-        }
         if (!post) allParams["extended"] = 1
         allParams.putAll(params)
         val request = if (post) {
@@ -231,6 +213,12 @@ class VKApiService(
             6 -> throw VKApiException(6, "Слишком много запросов к VK. Попробуйте чуть позже.")
             9 -> throw VKApiException(9, "VK ограничил частоту запросов (flood control). Попробуйте позже.")
             14 -> throw VKApiException(14, "VK требует капчу для этого запроса. Попробуйте позже.")
+            3 -> throw VKApiException(
+                3,
+                "VK не поддерживает этот метод для текущего токена. " +
+                    "Войдите через VK Android/Admin или используйте токен Kate Mobile.",
+                error
+            )
             15, 201 -> throw VKApiException(code, "Доступ запрещён: $message")
             else -> throw VKApiException(code, message, error)
         }

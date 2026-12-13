@@ -13,19 +13,15 @@ import dev.brahmkshatriya.echo.common.clients.SettingsChangeListenerClient
 import dev.brahmkshatriya.echo.common.clients.ShareClient
 import dev.brahmkshatriya.echo.common.clients.TrackClient
 import dev.brahmkshatriya.echo.common.helpers.ClientException
-import dev.brahmkshatriya.echo.common.helpers.WebViewRequest
 import dev.brahmkshatriya.echo.common.models.Album
 import dev.brahmkshatriya.echo.common.models.EchoMediaItem
 import dev.brahmkshatriya.echo.common.models.Feed
 import dev.brahmkshatriya.echo.common.models.Lyrics
-import dev.brahmkshatriya.echo.common.models.Message
-import dev.brahmkshatriya.echo.common.models.NetworkRequest
 import dev.brahmkshatriya.echo.common.models.Playlist
 import dev.brahmkshatriya.echo.common.models.Shelf
 import dev.brahmkshatriya.echo.common.models.Streamable
 import dev.brahmkshatriya.echo.common.models.Track
 import dev.brahmkshatriya.echo.common.models.User
-import dev.brahmkshatriya.echo.common.providers.MessageFlowProvider
 import dev.brahmkshatriya.echo.common.settings.Setting
 import dev.brahmkshatriya.echo.common.settings.SettingCategory
 import dev.brahmkshatriya.echo.common.settings.SettingItem
@@ -39,40 +35,25 @@ import dev.brahmkshatriya.echo.extension.clients.VKLibraryFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKMediaClient
 import dev.brahmkshatriya.echo.extension.clients.VKSearchFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKTrackClient
-import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.OkHttpClient
 
 /**
- * Расширение «VK Music» для плеера Echo.
+ * Расширение «VK Music» для Echo.
  *
- * Возможности:
- * - вход по логину и паролю (OAuth Kate Mobile), WebView и готовому токену;
- * - главная страница: моя музыка, популярное, рекомендации;
- * - поиск треков, плейлистов и альбомов с пагинацией;
- * - медиатека: мои треки и плейлисты, добавление/удаление треков;
- * - воспроизведение MP3 и HLS с актуальным URL и нужными заголовками;
- * - тексты песен, плейлисты и альбомы.
+ * Вход: прямой grant официальных мобильных клиентов VK
+ * (Kate Mobile / VK Admin / VK iPhone / VK Android) + ручной access_token.
+ * VK ограничивает flood control по паре «аккаунт + client_id», поэтому
+ * при блокировке одного клиента можно войти через другой.
  */
 class VKMusicExtension internal constructor(
     private val httpClient: OkHttpClient
-) : ExtensionClient, SettingsChangeListenerClient,
-    LoginClient.CustomInput, LoginClient.WebView, HomeFeedClient,
-    SearchFeedClient, LibraryFeedClient, TrackClient, PlaylistClient,
-    AlbumClient, LyricsClient, SaveClient, ShareClient, MessageFlowProvider {
+) : ExtensionClient, SettingsChangeListenerClient, LoginClient.CustomInput,
+    HomeFeedClient, SearchFeedClient, LibraryFeedClient, TrackClient,
+    PlaylistClient, AlbumClient, LyricsClient, SaveClient, ShareClient {
 
     constructor() : this(OkHttpClient())
 
     private lateinit var setting: Settings
-    private var messageFlow: MutableSharedFlow<Message>? = null
-
-    override fun setMessageFlow(messageFlow: MutableSharedFlow<Message>) {
-        this.messageFlow = messageFlow
-    }
-
-    private suspend fun emitMessage(text: String) {
-        messageFlow?.emit(Message(text))
-    }
-
     internal val auth = VKAuthManager(httpClient)
     internal val api by lazy { VKApiService(auth, httpClient) }
     private val library by lazy { VKLibraryRepository(api, auth) }
@@ -109,7 +90,7 @@ class VKMusicExtension internal constructor(
                 title = "Аккаунт",
                 key = "account_info",
                 summary = when {
-                    auth.token.isBlank() -> "Вы не вошли. Используйте экран входа или ручной токен ниже."
+                    auth.token.isBlank() -> "Вы не вошли. Используйте экран входа."
                     auth.userName.isNotBlank() -> "${auth.userName} (id ${auth.userId})"
                     else -> "Токен задан (id ${auth.userId.ifBlank { "неизвестен" }})"
                 }
@@ -162,7 +143,7 @@ class VKMusicExtension internal constructor(
                     SettingTextInput(
                         title = "Access token",
                         key = VKAuthKeys.TOKEN,
-                        summary = "Альтернатива входу по паролю. Нужны права audio и offline."
+                        summary = "Fallback, если VK заблокировал вход по паролю."
                     ),
                     SettingList(
                         title = "User-Agent для токена",
@@ -233,31 +214,6 @@ class VKMusicExtension internal constructor(
         passwordForm("password_vk_iphone", "Логин и пароль (VK iPhone)"),
         passwordForm("password_vk_android", "Логин и пароль (VK Android)"),
         LoginClient.Form(
-            key = "music_phone",
-            label = "VK Music: телефон и код",
-            icon = LoginClient.InputField.Type.Number,
-            inputFields = listOf(
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Misc,
-                    key = "phone",
-                    label = "Телефон (например +79991234567)",
-                    isRequired = true
-                ),
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Password,
-                    key = "password",
-                    label = "Пароль VK",
-                    isRequired = true
-                ),
-                LoginClient.InputField(
-                    type = LoginClient.InputField.Type.Number,
-                    key = "code",
-                    label = "Код из VK/почты (если уже запрошен)",
-                    isRequired = false
-                )
-            )
-        ),
-        LoginClient.Form(
             key = "token",
             label = "Токен доступа",
             icon = LoginClient.InputField.Type.Misc,
@@ -280,14 +236,8 @@ class VKMusicExtension internal constructor(
 
     override suspend fun onLogin(key: String, data: Map<String, String?>): List<User> =
         when (key) {
-            in setOf(
-                "password",
-                "password_vk_admin",
-                "password_vk_iphone",
-                "password_vk_android"
-            ) -> {
-                val client = VKConfig.passwordClients[key]
-                    ?: VKConfig.passwordClients["password"]!!
+            in VKConfig.passwordClients.keys -> {
+                val client = VKConfig.passwordClients.getValue(key)
                 val login = data["login"]?.trim().orEmpty()
                 val password = data["password"].orEmpty()
                 if (login.isBlank() || password.isBlank()) {
@@ -315,79 +265,8 @@ class VKMusicExtension internal constructor(
                 listOf(auth.loginWithToken(setting, token, agent))
             }
 
-            "music_phone" -> {
-                val phone = data["phone"]?.trim().orEmpty()
-                val password = data["password"].orEmpty()
-                val code = data["code"]?.trim()?.takeIf { it.isNotEmpty() }
-                if (phone.isBlank()) throw VKAuthException("Укажите номер телефона.")
-                if (password.isBlank()) throw VKAuthException("Укажите пароль VK.")
-                if (code == null) {
-                    throw VKAuthException(auth.startMusicPhoneLogin(setting, phone))
-                }
-                listOf(auth.finishMusicPhoneLogin(setting, phone, password, code))
-            }
-
             else -> throw ClientException.NotSupported("login:$key")
         }
-
-    override val webViewRequest = object : WebViewRequest.Headers<List<User>> {
-        override val initialUrl = NetworkRequest(
-            url = VKConfig.WEB_LOGIN_URL,
-            headers = mapOf("User-Agent" to VKConfig.BROWSER_USER_AGENT)
-        )
-
-        // Web-клиент VK отдаёт access_token во фрагменте (#access_token=...).
-        // Регексы привязаны к самому blank.html, чтобы не ловить
-        // redirect_uri=https://oauth.vk.com/blank.html в URL VK ID.
-        override val interceptUrlRegex =
-            Regex("^https?://oauth\\.vk\\.(?:com|ru)/blank\\.html(?:[?#].*)?$")
-        override val stopUrlRegex =
-            Regex("^https?://oauth\\.vk\\.(?:com|ru)/blank\\.html[?#].*(?:access_token=|error=)")
-        override val dontCache = true
-
-        init {
-            println("VKMUSIC-DIAG webview start url=${VKConfig.WEB_LOGIN_URL}")
-        }
-
-        override suspend fun onStop(requests: List<NetworkRequest>): List<User> {
-            println("VKMUSIC-DIAG onStop total=${requests.size}")
-            requests.map { it.url }
-                .filter { it.contains("blank.html") || it.contains("oauth.vk.com") || it.contains("id.vk.com") }
-                .forEach { println("VKMUSIC-DIAG req=${maskUrl(it)}") }
-            val hrefs = requests.map { it.url }
-            val href = hrefs.firstOrNull { it.contains("access_token=") }
-                ?: hrefs.firstOrNull { it.contains("error=") }
-            if (href == null) {
-                emitMessage(
-                    "VK не вернул access_token. Закройте WebView и войдите по токену."
-                )
-                return emptyList()
-            }
-            val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1)
-            if (token.isNullOrBlank()) {
-                val rawDescription = ERROR_DESCRIPTION_REGEX.find(href)
-                    ?.groupValues?.getOrNull(1)
-                val description = rawDescription?.let { decodeUrlPart(it) }
-                val reason = description
-                    ?: ERROR_REGEX.find(href)?.groupValues?.getOrNull(1)
-                    ?: "неизвестная ошибка"
-                emitMessage("VK отклонил вход через WebView: $reason")
-                return emptyList()
-            }
-            val userId = USER_ID_REGEX.find(href)?.groupValues?.getOrNull(1).orEmpty()
-            return try {
-                listOf(auth.loginWithWebToken(setting, token, userId))
-            } catch (error: Exception) {
-                emitMessage(
-                    "Не удалось войти через WebView: ${error.message ?: "неизвестная ошибка"}"
-                )
-                emptyList()
-            }
-        }
-
-        private fun decodeUrlPart(value: String): String =
-            runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
-    }
 
     override fun setLoginUser(user: User?) {
         if (user != null) {
@@ -463,18 +342,4 @@ class VKMusicExtension internal constructor(
         val albumId = album.extras["album_id"] ?: album.id.substringAfterLast('_')
         return "https://vk.com/music/album/${ownerId}_$albumId"
     }
-
-    companion object {
-        private val ACCESS_TOKEN_REGEX = Regex("[#?&]access_token=([^&]+)")
-        private val USER_ID_REGEX = Regex("[#?&]user_id=([^&]+)")
-        private val ERROR_REGEX = Regex("[#?&]error=([^&]+)")
-        private val ERROR_DESCRIPTION_REGEX = Regex("[#?&]error_description=([^&]+)")
-        private val SECRET_REGEX = Regex("(access_token|code|success_token)=([^&]+)")
-
-        private fun maskUrl(url: String): String =
-            url.replace(SECRET_REGEX, "$1=***")
-    }
 }
-
-
-

@@ -21,7 +21,8 @@ class FakeVKServer : Interceptor {
     data class Recorded(
         val url: HttpUrl,
         val method: String,
-        val body: String
+        val body: String,
+        val headers: Map<String, String> = emptyMap()
     ) {
         val query: Map<String, String>
             get() = url.queryParameterNames.associateWith { url.queryParameter(it).orEmpty() }
@@ -39,7 +40,12 @@ class FakeVKServer : Interceptor {
         val request = chain.request()
         val buffer = Buffer()
         request.body?.writeTo(buffer)
-        val recorded = Recorded(request.url, request.method, buffer.readUtf8())
+        val recorded = Recorded(
+            url = request.url,
+            method = request.method,
+            body = buffer.readUtf8(),
+            headers = request.headers.names().associateWith { request.header(it).orEmpty() }
+        )
         requests += recorded
         val payload = handler(recorded)
         return Response.Builder()
