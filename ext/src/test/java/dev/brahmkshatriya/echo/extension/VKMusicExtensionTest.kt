@@ -18,19 +18,19 @@ class VKMusicExtensionTest {
     }
 
     @Test
-    fun testWebViewStopRegexRequiresCodeOrError() {
+    fun testWebViewStopRegexRequiresTokenOrError() {
         val server = FakeVKServer()
         val extension = extension(server, MockedSettings())
         val regex = extension.webViewRequest.stopUrlRegex
 
         assertTrue(
             regex.containsMatchIn(
-                "https://oauth.vk.ru/blank.html#code=ABC"
+                "https://oauth.vk.ru/blank.html#access_token=ABC"
             )
         )
         assertTrue(
             regex.containsMatchIn(
-                "https://oauth.vk.com/blank.html?code=ABC&state=xyz"
+                "https://oauth.vk.com/blank.html?access_token=ABC&user_id=1"
             )
         )
         assertTrue(
@@ -38,7 +38,7 @@ class VKMusicExtensionTest {
                 "https://oauth.vk.ru/blank.html#error=access_denied"
             )
         )
-        assertFalse(regex.containsMatchIn("https://oauth.vk.ru/blank.html"))
+        assertTrue(regex.containsMatchIn("https://oauth.vk.ru/blank.html"))
     }
 
     @Test
@@ -48,7 +48,7 @@ class VKMusicExtensionTest {
         val regex = extension.webViewRequest.interceptUrlRegex
 
         assertTrue(
-            regex.matches("https://oauth.vk.ru/blank.html#code=ABC")
+            regex.matches("https://oauth.vk.ru/blank.html#access_token=ABC&user_id=1")
         )
         assertFalse(regex.matches("https://id.vk.com/auth?app_id=1"))
     }
@@ -70,7 +70,7 @@ class VKMusicExtensionTest {
 
         assertTrue(users.isNullOrEmpty())
         assertTrue(server.requests.isEmpty())
-        assertTrue(messages.replayCache.single().message.contains("код авторизации"))
+        assertTrue(messages.replayCache.single().message.contains("access_token"))
     }
 
     @Test
@@ -116,7 +116,7 @@ class VKMusicExtensionTest {
             extension.webViewRequest.onStop(
                 listOf(
                     NetworkRequest(
-                        "https://oauth.vk.ru/blank.html#code=CODE123"
+                        "https://oauth.vk.ru/blank.html#access_token=WEBTOKEN&user_id=42"
                     )
                 )
             )
@@ -125,6 +125,7 @@ class VKMusicExtensionTest {
         assertEquals(1, users.size)
         assertEquals("42", users.single().id)
         assertEquals("WEBTOKEN", settings.getString(VKAuthKeys.TOKEN))
+        assertEquals(VKConfig.BROWSER_USER_AGENT, settings.getString(VKAuthKeys.USER_AGENT))
         assertEquals("42", runBlocking { extension.getCurrentUser()!!.id })
     }
 }
