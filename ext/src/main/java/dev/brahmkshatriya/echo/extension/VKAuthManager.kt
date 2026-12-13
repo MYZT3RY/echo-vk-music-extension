@@ -280,7 +280,13 @@ class VKAuthManager(
 
             "invalid_client" -> throw VKAuthException("Неверный логин или пароль.")
 
-            "9;Flood control" -> throw VKAuthException("Слишком много попыток входа. Подождите и попробуйте снова.")
+            "9;Flood control" -> {
+                val description = root.string("error_description")
+                throw VKAuthException(
+                    description?.let { "VK ограничил вход по паролю: $it" }
+                        ?: "Слишком много попыток входа по паролю. Войдите через WebView или по токену."
+                )
+            }
 
             else -> {
                 if (root.string("error_type") == "password_bruteforce_attempt") {
@@ -410,11 +416,12 @@ class VKAuthManager(
         return try {
             httpClient.newCall(request).await().use { response ->
                 val bodyText = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@use null to "HTTP ${response.code}: ${bodyText.take(200)}"
-                }
                 val root = runCatching { json.parseToJsonElement(bodyText) as? JsonObject }.getOrNull()
-                root to if (root == null) "Пустой ответ VK" else null
+                when {
+                    root != null -> root to null
+                    !response.isSuccessful -> null to "HTTP ${response.code}: ${bodyText.take(200)}"
+                    else -> null to "Пустой ответ VK"
+                }
             }
         } catch (error: Exception) {
             null to (error.message ?: "Сетевая ошибка")

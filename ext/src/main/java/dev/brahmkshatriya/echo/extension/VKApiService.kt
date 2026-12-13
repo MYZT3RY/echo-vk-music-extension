@@ -177,15 +177,16 @@ class VKApiService(
                 .build()
         }
 
-        val bodyText = httpClient.newCall(request).await().use { response ->
+        val root = httpClient.newCall(request).await().use { response ->
             val body = response.body?.string().orEmpty()
+            val parsed = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            if (parsed != null) return@use parsed
             if (!response.isSuccessful) {
                 throw VKApiException(response.code, "HTTP ${response.code}: ${body.take(200)}")
             }
-            body
+            throw VKApiException(-1, "Некорректный ответ VK: ${body.take(200)}")
         }
-        return runCatching { json.parseToJsonElement(bodyText) as? JsonObject }.getOrNull()
-            ?: throw VKApiException(-1, "Некорректный ответ VK: ${bodyText.take(200)}")
+        return root
     }
 
     private fun handleError(error: JsonObject): Nothing {
