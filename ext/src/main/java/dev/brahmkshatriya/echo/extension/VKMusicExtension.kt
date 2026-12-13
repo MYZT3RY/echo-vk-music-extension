@@ -50,12 +50,15 @@ import okhttp3.OkHttpClient
  * - воспроизведение MP3 и HLS с актуальным URL и нужными заголовками;
  * - тексты песен, плейлисты и альбомы.
  */
-class VKMusicExtension : ExtensionClient, SettingsChangeListenerClient,
+class VKMusicExtension internal constructor(
+    private val httpClient: OkHttpClient
+) : ExtensionClient, SettingsChangeListenerClient,
     LoginClient.CustomInput, LoginClient.WebView, HomeFeedClient,
     SearchFeedClient, LibraryFeedClient, TrackClient, PlaylistClient,
     AlbumClient, LyricsClient, SaveClient, ShareClient {
 
-    private val httpClient = OkHttpClient()
+    constructor() : this(OkHttpClient())
+
     private lateinit var setting: Settings
 
     internal val auth = VKAuthManager(httpClient)
@@ -268,13 +271,31 @@ class VKMusicExtension : ExtensionClient, SettingsChangeListenerClient,
             url = VKConfig.WEB_LOGIN_URL,
             headers = mapOf("User-Agent" to VKConfig.BROWSER_USER_AGENT)
         )
-        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html")
+
+        // Срабатываем только когда в URL уже есть токен или ошибка.
+        // Иначе WebView может остановиться на пустом blank.html и Echo упадёт.
+        override val stopUrlRegex = Regex("oauth\\.vk\\.com/blank\\.html.*(?:access_token=|error=)")
         override val javascriptToEvaluate = "function() { return window.location.href; }"
 
-        override suspend fun onStop(url: NetworkRequest, data: String?): List<User>? {
-            val href = data?.trim()?.trim('"')?.takeIf { it.contains("access_token=") }
-                ?: url.url
-            val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1) ?: return null
+        override suspend fun onStop(url: NetworkRequest, data: String?): List<User> {
+            val candidates = listOfNotNull(data?.trim()?.trim('"'), url.url)
+            val href = candidates.firstOrNull { it.contains("access_token=") }
+                ?: candidates.firstOrNull { it.contains("error=") }
+                ?: throw VKAuthException(
+                    "VK не вернул access_token. Закройте WebView и попробуйте войти по токену."
+                )
+            val token = ACCESS_TOKEN_REGEX.find(href)?.groupValues?.getOrNull(1)
+            if (token.isNullOrBlank()) {
+                val rawDescription = ERROR_DESCRIPTION_REGEX.find(href)
+                    ?.groupValues?.getOrNull(1)
+                val description = rawDescription?.let {
+                    runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+                }
+                val reason = description
+                    ?: ERROR_REGEX.find(href)?.groupValues?.getOrNull(1)
+                    ?: "неизвестная ошибка"
+                throw VKAuthException("VK отклонил вход через WebView: $reason")
+            }
             val userId = USER_ID_REGEX.find(href)?.groupValues?.getOrNull(1).orEmpty()
             return listOf(auth.loginWithWebToken(setting, token, userId))
         }
@@ -358,6 +379,8 @@ class VKMusicExtension : ExtensionClient, SettingsChangeListenerClient,
     companion object {
         private val ACCESS_TOKEN_REGEX = Regex("[#&?]access_token=([^&]+)")
         private val USER_ID_REGEX = Regex("[#&?]user_id=([^&]+)")
+        private val ERROR_REGEX = Regex("[#&?]error=([^&]+)")
+        private val ERROR_DESCRIPTION_REGEX = Regex("[#&?]error_description=([^&]+)")
     }
 }
 
