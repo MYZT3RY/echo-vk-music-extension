@@ -26,7 +26,8 @@ class VKHomeFeedClient(
                 id = "home_my_music",
                 title = "Моя музыка",
                 list = myTracks,
-                subtitle = "Первые ${myTracks.size} треков из вашей медиатеки"
+                subtitle = "Первые ${myTracks.size} треков из вашей медиатеки",
+                type = Shelf.Lists.Type.Grid
             )
         }
 
@@ -36,7 +37,8 @@ class VKHomeFeedClient(
             shelves += Shelf.Lists.Tracks(
                 id = "home_popular",
                 title = "Популярное",
-                list = popularTracks
+                list = popularTracks,
+                type = Shelf.Lists.Type.Grid
             )
         }
 
@@ -46,7 +48,8 @@ class VKHomeFeedClient(
             shelves += Shelf.Lists.Tracks(
                 id = "home_recommendations",
                 title = "Рекомендации",
-                list = recommendedTracks
+                list = recommendedTracks,
+                type = Shelf.Lists.Type.Grid
             )
         }
 

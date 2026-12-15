@@ -73,6 +73,7 @@ class VKSearchFeedClient(
             title = "Треки",
             list = page.items.map(VKParser::toTrack),
             subtitle = page.total?.let { "$it результатов" },
+            type = Shelf.Lists.Type.Grid,
             more = continuation?.toIntOrNull()?.let { tracksMore(query, it) }
         )
     }

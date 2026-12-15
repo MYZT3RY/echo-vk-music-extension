@@ -59,11 +59,12 @@ class VKLibraryFeedClientTest {
         assertEquals("Мои треки", shelves[1].title)
 
         val tracksShelf = shelves[1] as Shelf.Lists.Tracks
+        assertEquals(Shelf.Lists.Type.Grid, tracksShelf.type)
         val moreFeed = tracksShelf.more!!
         val morePage = moreFeed.getPagedData(null).pagedData.loadPage(null)
         assertEquals(1, morePage.data.size)
         assertTrue(morePage.data.single() is Shelf.Item)
         val moreTrack = (morePage.data.single() as Shelf.Item).media as dev.brahmkshatriya.echo.common.models.Track
-        assertEquals("1_2", moreTrack.id)
+        assertEquals("1_1", moreTrack.id)
     }
 }

@@ -36,13 +36,16 @@ class VKLibraryFeedClient(
         val page = safe { api.getMyAudio(0, PAGE_SIZE) } ?: return null
         if (page.items.isEmpty()) return null
         repository.rememberPage(page)
-        val continuation = page.nextOffset(0, PAGE_SIZE)
+        val tracks = page.items.map { VKParser.toTrack(it, inLibrary = true) }
+        val preview = tracks.take(PREVIEW_SIZE)
+        val hasMore = page.total?.let { it > preview.size } ?: (tracks.size > preview.size)
         return Shelf.Lists.Tracks(
             id = "library_tracks",
             title = "Мои треки",
-            list = page.items.map { VKParser.toTrack(it, inLibrary = true) },
+            list = preview,
             subtitle = page.total?.let { "$it треков" },
-            more = continuation?.toIntOrNull()?.let { tracksMore(it) }
+            type = Shelf.Lists.Type.Grid,
+            more = if (hasMore) tracksMore(0) else null
         )
     }
 
@@ -102,5 +105,6 @@ class VKLibraryFeedClient(
 
     companion object {
         private const val PAGE_SIZE = 100
+        private const val PREVIEW_SIZE = 12
     }
 }
