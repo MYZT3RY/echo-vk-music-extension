@@ -39,10 +39,12 @@ jobs:
           echo "TAG=$id" >> $GITHUB_ENV
 
       - name: Make Environment
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           version=$( echo ${{ github.event.head_commit.id }} | cut -c1-7 )
           echo "VERSION=v$version" >> $GITHUB_ENV
-          echo -e "## $NAME\n${{ github.event.head_commit.message }}" > commit.txt
+          printf '## %s\n%s\n' "$NAME" "$COMMIT_MESSAGE" > commit.txt
           echo "APP_PATH=app/build/${{ env.TAG }}-$version.eapk" >> $GITHUB_ENV
           echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $GITHUB_WORKSPACE/signing-key.jks
           chmod +x ./gradlew
