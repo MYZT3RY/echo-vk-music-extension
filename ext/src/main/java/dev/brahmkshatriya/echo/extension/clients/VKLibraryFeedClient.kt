@@ -23,8 +23,8 @@ class VKLibraryFeedClient(
         auth.requireToken()
         return Feed(emptyList()) {
             val shelves = mutableListOf<Shelf>()
-            tracksShelf()?.let { shelves += it }
             playlistsShelf()?.let { shelves += it }
+            tracksShelf()?.let { shelves += it }
             Feed.Data(
                 pagedData = PagedData.Single { shelves },
                 buttons = Feed.Buttons(showSearch = false, showSort = false, showPlayAndShuffle = true)
@@ -53,16 +53,14 @@ class VKLibraryFeedClient(
             repository.rememberPage(page)
             val next = page.nextOffset(offset, PAGE_SIZE)
             Page(
-                listOf(
-                    Shelf.Lists.Tracks(
-                        id = "library_tracks_$offset",
-                        title = "Мои треки",
-                        list = page.items.map { VKParser.toTrack(it, inLibrary = true) }
-                    )
-                ),
+                page.items.map { item ->
+                    Shelf.Item(VKParser.toTrack(item, inLibrary = true))
+                },
                 next
             )
-        }.toFeed(Feed.Buttons.EMPTY)
+        }.toFeed(
+            Feed.Buttons(showSearch = false, showSort = false, showPlayAndShuffle = true)
+        )
 
     private suspend fun playlistsShelf(): Shelf.Lists.Items? {
         val page = safe { api.getUserPlaylists(0, PAGE_SIZE) } ?: return null

@@ -39,8 +39,17 @@ internal fun JsonObject.long(key: String): Long? =
 internal fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.intOrNull
 
-internal fun JsonObject.boolean(key: String): Boolean? =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
+internal fun JsonObject.boolean(key: String): Boolean? {
+    val value = (this[key] as? JsonPrimitive)?.contentOrNull ?: return null
+    return when (value.lowercase()) {
+        "true", "1" -> true
+        "false", "0" -> false
+        else -> value.toBooleanStrictOrNull()
+    }
+}
+
+internal fun JsonObject.double(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
 
 internal fun JsonObject.objectOrNull(key: String): JsonObject? =
     this[key] as? JsonObject

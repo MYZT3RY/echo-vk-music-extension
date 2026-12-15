@@ -27,6 +27,7 @@ class VKSearchFeedClient(
         auth.requireToken()
         return Feed(emptyList()) {
             val shelves = mutableListOf<Shelf>()
+            artistsShelf(query)?.let { shelves += it }
             tracksShelf(query)?.let { shelves += it }
             playlistsShelf(query)?.let { shelves += it }
             albumsShelf(query)?.let { shelves += it }
@@ -36,6 +37,32 @@ class VKSearchFeedClient(
             )
         }
     }
+
+    private suspend fun artistsShelf(query: String): Shelf.Lists.Items? {
+        val page = safe { api.searchArtists(query, 0, PAGE_SIZE) } ?: return null
+        if (page.items.isEmpty()) return null
+        val continuation = page.nextOffset(0, PAGE_SIZE)
+        return Shelf.Lists.Items(
+            id = "search_artists_${query.hashCode()}",
+            title = "Исполнители",
+            list = page.items.map(VKParser::toArtist),
+            subtitle = page.total?.let { "$it результатов" },
+            more = continuation?.toIntOrNull()?.let { artistsMore(query, it) }
+        )
+    }
+
+    private fun artistsMore(query: String, startOffset: Int): Feed<Shelf> =
+        PagedData.Continuous<Shelf> { continuation ->
+            val offset = continuation?.toIntOrNull() ?: startOffset
+            val page = api.searchArtists(query, offset, PAGE_SIZE)
+            val next = page.nextOffset(offset, PAGE_SIZE)
+            Page(
+                page.items.map { item -> Shelf.Item(VKParser.toArtist(item)) },
+                next
+            )
+        }.toFeed(
+            Feed.Buttons(showSearch = false, showSort = false, showPlayAndShuffle = false)
+        )
 
     private suspend fun tracksShelf(query: String): Shelf.Lists.Tracks? {
         val page = safe { api.searchAudio(query, 0, PAGE_SIZE) } ?: return null
@@ -56,16 +83,12 @@ class VKSearchFeedClient(
             val page = api.searchAudio(query, offset, PAGE_SIZE)
             val next = page.nextOffset(offset, PAGE_SIZE)
             Page(
-                listOf(
-                    Shelf.Lists.Tracks(
-                        id = "search_tracks_${query.hashCode()}_$offset",
-                        title = "Треки",
-                        list = page.items.map(VKParser::toTrack)
-                    )
-                ),
+                page.items.map { item -> Shelf.Item(VKParser.toTrack(item)) },
                 next
             )
-        }.toFeed(Feed.Buttons.EMPTY)
+        }.toFeed(
+            Feed.Buttons(showSearch = false, showSort = false, showPlayAndShuffle = true)
+        )
 
     private suspend fun playlistsShelf(query: String): Shelf.Lists.Items? {
         val page = safe { api.searchPlaylists(query, 0, PAGE_SIZE) } ?: return null

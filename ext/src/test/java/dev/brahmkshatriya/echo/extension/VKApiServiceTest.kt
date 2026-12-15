@@ -140,11 +140,65 @@ class VKApiServiceTest {
     @Test
     fun testLyricsParsing() {
         val server = FakeVKServer()
-        server.handler = { """{"response":{"lyrics_id":1,"text":"line 1\nline 2"}}""" }
+        server.handler = {
+            """{"response":{"lyrics":{"text":["line 1","line 2"]}}}"""
+        }
         val api = service(server, auth(server))
 
-        val lyrics = runBlocking { api.getLyrics("1") }
+        val response = runBlocking { api.getLyrics("1") }
+        val parsed = VKParser.parseLyricsResponse(response)
 
-        assertEquals("line 1\nline 2", lyrics)
+        assertEquals("line 1\nline 2", (parsed as dev.brahmkshatriya.echo.common.models.Lyrics.Simple).text)
+    }
+
+    @Test
+    fun testLyricsUsesAudioIdWithAccessKeyAndTimestamps() {
+        val server = FakeVKServer()
+        server.handler = {
+            """{"response":{"lyrics":{"timestamps":[{"begin":1000,"end":2000,"line":"hello"},{"begin":2000,"end":3000,"interlude":true}]}}}"""
+        }
+        val api = service(server, auth(server))
+
+        val response = runBlocking {
+            api.getLyrics("77", ownerId = "123", audioId = "456", accessKey = "key")
+        }
+        val parsed = VKParser.parseLyricsResponse(response)
+
+        val request = server.requests.first()
+        assertEquals("audio.getLyrics", request.url.encodedPath.substringAfterLast('/'))
+        assertEquals("123_456_key", request.query["audio_id"])
+        val timed = parsed as dev.brahmkshatriya.echo.common.models.Lyrics.Timed
+        assertEquals(2, timed.list.size)
+        assertEquals("hello", timed.list[0].text)
+        assertEquals(1000L, timed.list[0].startTime)
+        assertEquals("", timed.list[1].text)
+    }
+
+    @Test
+    fun testGetAudioByIdPassesAccessKeyAndSelectsMatchingItem() {
+        val server = FakeVKServer()
+        server.handler = {
+            """{"response":[{"id":999,"owner_id":111,"title":"Wrong"},{"id":456,"owner_id":123,"title":"Right"}]}"""
+        }
+        val api = service(server, auth(server))
+
+        val item = runBlocking { api.getAudioById("123", "456", "access-key") }
+
+        assertEquals("123_456_access-key", server.requests.single().query["audios"])
+        assertEquals(456L, item!!.long("id"))
+        assertEquals(123L, item.long("owner_id"))
+    }
+
+    @Test
+    fun testGetAudioByIdReturnsNullWhenOnlyWrongTrackReturned() {
+        val server = FakeVKServer()
+        server.handler = {
+            """{"response":[{"id":999,"owner_id":111,"title":"Wrong"}]}"""
+        }
+        val api = service(server, auth(server))
+
+        val item = runBlocking { api.getAudioById("123", "456") }
+
+        assertEquals(null, item)
     }
 }

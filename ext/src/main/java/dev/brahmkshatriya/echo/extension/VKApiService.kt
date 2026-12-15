@@ -87,10 +87,45 @@ class VKApiService(
         return callPage("audio.get", params)
     }
 
-    suspend fun getAudioById(ownerId: String, audioId: String): JsonObject? {
-        val page = callPage("audio.getById", mapOf("audios" to "${ownerId}_$audioId"))
-        return page.items.firstOrNull()
+    suspend fun getAudioById(
+        ownerId: String,
+        audioId: String,
+        accessKey: String? = null
+    ): JsonObject? {
+        val requested = audioSpec(ownerId, audioId, accessKey) ?: return null
+        val page = callPage("audio.getById", mapOf("audios" to requested))
+        if (page.items.isEmpty()) return null
+        return page.items.firstOrNull { item ->
+            val itemOwner = item.long("owner_id")?.toString()
+            val itemId = item.long("id")?.toString()
+            (itemOwner == null || itemOwner == ownerId) &&
+                (itemId == null || itemId == audioId)
+        }
     }
+
+    suspend fun searchArtists(query: String, offset: Int, count: Int = 50): VKPage =
+        callPage(
+            "audio.searchArtists",
+            mapOf("q" to query, "count" to count, "offset" to offset)
+        )
+
+    suspend fun getArtistById(artistId: String): JsonObject? =
+        call(
+            "audio.getArtistById",
+            mapOf("artist_id" to artistId, "extended" to 1)
+        ) as? JsonObject
+
+    suspend fun getAudiosByArtist(artistId: String, offset: Int, count: Int = 100): VKPage =
+        callPage(
+            "audio.getAudiosByArtist",
+            mapOf("artist_id" to artistId, "count" to count, "offset" to offset)
+        )
+
+    suspend fun getAlbumsByArtist(artistId: String, offset: Int, count: Int = 50): VKPage =
+        callPage(
+            "audio.getAlbumsByArtist",
+            mapOf("artist_id" to artistId, "count" to count, "offset" to offset)
+        )
 
     suspend fun addAudio(ownerId: String, audioId: String) {
         call("audio.add", mapOf("audio_id" to audioId, "owner_id" to ownerId), post = true)
@@ -100,9 +135,44 @@ class VKApiService(
         call("audio.delete", mapOf("audio_id" to audioId, "owner_id" to ownerId), post = true)
     }
 
-    suspend fun getLyrics(lyricsId: String): String? {
-        val response = call("audio.getLyrics", mapOf("lyrics_id" to lyricsId))
-        return (response as? JsonObject)?.string("text")?.takeIf { it.isNotBlank() }
+    suspend fun getLyrics(
+        lyricsId: String?,
+        ownerId: String? = null,
+        audioId: String? = null,
+        accessKey: String? = null
+    ): JsonElement? {
+        val audioSpec = audioSpec(ownerId, audioId, accessKey)
+        val attempts = buildList {
+            if (audioSpec != null) add(mapOf<String, Any?>("audio_id" to audioSpec))
+            if (!lyricsId.isNullOrBlank()) add(mapOf<String, Any?>("lyrics_id" to lyricsId))
+        }
+        if (attempts.isEmpty()) return null
+        for (params in attempts) {
+            tryLyrics(params)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun tryLyrics(params: Map<String, Any?>): JsonElement? {
+        for (post in listOf(false, true)) {
+            try {
+                val response = call("audio.getLyrics", params, post = post)
+                if (VKParser.parseLyricsResponse(response) != null) return response
+            } catch (error: ClientException) {
+                throw error
+            } catch (_: VKApiException) {
+                // старый/новый формат или GET/POST: пробуем следующий вариант
+            }
+        }
+        return null
+    }
+
+    private fun audioSpec(ownerId: String?, audioId: String?, accessKey: String?): String? {
+        if (ownerId.isNullOrBlank() || audioId.isNullOrBlank()) return null
+        return buildString {
+            append(ownerId).append('_').append(audioId)
+            accessKey?.takeIf { it.isNotBlank() }?.let { append('_').append(it) }
+        }
     }
 
     suspend fun callPage(method: String, params: Map<String, Any?>): VKPage =

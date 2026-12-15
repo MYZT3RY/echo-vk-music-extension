@@ -4,7 +4,7 @@ import dev.brahmkshatriya.echo.common.helpers.ClientException
 import dev.brahmkshatriya.echo.common.models.Feed
 import dev.brahmkshatriya.echo.common.models.Shelf
 import dev.brahmkshatriya.echo.common.models.Streamable
-import dev.brahmkshatriya.echo.common.models.Streamable.Media.Companion.toServerMedia
+import dev.brahmkshatriya.echo.common.models.Streamable.Source.Companion.toSource
 import dev.brahmkshatriya.echo.common.models.Streamable.SourceType
 import dev.brahmkshatriya.echo.common.models.Track
 import dev.brahmkshatriya.echo.common.settings.Settings
@@ -12,9 +12,10 @@ import dev.brahmkshatriya.echo.extension.VKApiException
 import dev.brahmkshatriya.echo.extension.VKApiService
 import dev.brahmkshatriya.echo.extension.VKAuthManager
 import dev.brahmkshatriya.echo.extension.VKParser
+import dev.brahmkshatriya.echo.extension.arrayOrNull
 import dev.brahmkshatriya.echo.extension.isHlsStream
+import dev.brahmkshatriya.echo.extension.string
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Воспроизведение треков VK.
@@ -33,7 +34,8 @@ class VKTrackClient(
         if (settings().getBoolean("refresh_url") == false) return track
         return try {
             val fresh = resolve(track)
-            val hasUrl = fresh.extras["url"].orEmpty().isNotBlank()
+            val hasUrl = fresh.streamables.any { it.extras["url"].orEmpty().isNotBlank() } ||
+                fresh.extras["url"].orEmpty().isNotBlank()
             fresh.copy(
                 isPlayable = if (hasUrl) {
                     Track.Playable.Yes
@@ -44,11 +46,19 @@ class VKTrackClient(
         } catch (error: ClientException) {
             throw error
         } catch (error: Exception) {
-            track.copy(
-                isPlayable = Track.Playable.No(
-                    error.message ?: "Трек недоступен для воспроизведения."
+            val originalUrl = track.streamables
+                .firstOrNull { it.extras["url"].orEmpty().isNotBlank() }
+                ?.extras?.get("url")
+                ?: track.extras["url"]?.takeIf { it.isNotBlank() }
+            if (!originalUrl.isNullOrBlank()) {
+                track.copy(isPlayable = Track.Playable.Yes)
+            } else {
+                track.copy(
+                    isPlayable = Track.Playable.No(
+                        error.message ?: "Трек недоступен для воспроизведения."
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -72,7 +82,11 @@ class VKTrackClient(
             }
         }
         val type = if (url.isHlsStream()) SourceType.HLS else SourceType.Progressive
-        return url.toServerMedia(headers = headers, type = type)
+        val source = url.toSource(headers = headers, type = type).copy(
+            quality = streamable.quality,
+            title = streamable.title
+        )
+        return Streamable.Media.Server(listOf(source), merged = false)
     }
 
     fun loadFeed(track: Track): Feed<Shelf>? = null
@@ -80,24 +94,46 @@ class VKTrackClient(
     private suspend fun resolve(track: Track): Track {
         val ownerId = track.extras["owner_id"] ?: track.id.substringBefore('_')
         val audioId = track.extras["audio_id"] ?: track.id.substringAfterLast('_')
-        val item = api.getAudioById(ownerId, audioId)
+        val accessKey = track.extras["access_key"]?.takeIf { it.isNotBlank() }
+        if (ownerId.isBlank() || audioId.isBlank() || ownerId == "0" || audioId == "0") {
+            throw VKApiException(-2, "В треке нет корректных идентификаторов VK.")
+        }
+        val item = api.getAudioById(ownerId, audioId, accessKey)
             ?: throw VKApiException(201, "Трек не найден или доступ к нему запрещён.")
         val parsed = VKParser.toTrack(item)
+        val streamables = parsed.streamables.takeIf { list ->
+            list.any { it.extras["url"].orEmpty().isNotBlank() }
+        } ?: track.streamables
         return parsed.copy(
             id = track.id,
             extras = track.extras + parsed.extras,
+            streamables = streamables,
             isPlayable = Track.Playable.Yes
         )
     }
 
     private suspend fun resolveUrl(streamable: Streamable): String {
-        val ownerId = streamable.extras["owner_id"] ?: streamable.id.substringAfter(':').substringBefore('_')
+        val ownerId = streamable.extras["owner_id"]
+            ?: streamable.id.substringAfter(':').substringBefore('_')
         val audioId = streamable.extras["audio_id"] ?: streamable.id.substringAfterLast('_')
-        val item = api.getAudioById(ownerId, audioId)
+        val accessKey = streamable.extras["access_key"]?.takeIf { it.isNotBlank() }
+        val item = api.getAudioById(ownerId, audioId, accessKey)
             ?: throw VKApiException(201, "Аудио недоступно: трек изъят правообладателем.")
-        return item.stringUrl()
+        val streamType = streamable.extras["stream_type"]?.takeIf { it.isNotBlank() }
+        return item.stringUrl(streamType)
     }
 
-    private fun JsonObject.stringUrl(): String =
-        (this["url"] as? JsonPrimitive)?.content.orEmpty()
+    private fun JsonObject.stringUrl(preferredType: String? = null): String {
+        if (!preferredType.isNullOrBlank()) {
+            val streams = arrayOrNull("audio_streams").orEmpty()
+            for (element in streams) {
+                val stream = element as? JsonObject ?: continue
+                if (stream.string("type") == preferredType) {
+                    stream.string("url")?.takeIf { it.isNotBlank() }?.let { return it }
+                    stream.string("fallback_url")?.takeIf { it.isNotBlank() }?.let { return it }
+                }
+            }
+        }
+        return string("url").orEmpty()
+    }
 }

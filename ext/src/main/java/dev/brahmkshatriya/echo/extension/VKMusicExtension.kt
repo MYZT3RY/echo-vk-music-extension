@@ -1,6 +1,7 @@
 package dev.brahmkshatriya.echo.extension
 
 import dev.brahmkshatriya.echo.common.clients.AlbumClient
+import dev.brahmkshatriya.echo.common.clients.ArtistClient
 import dev.brahmkshatriya.echo.common.clients.ExtensionClient
 import dev.brahmkshatriya.echo.common.clients.HomeFeedClient
 import dev.brahmkshatriya.echo.common.clients.LibraryFeedClient
@@ -14,6 +15,7 @@ import dev.brahmkshatriya.echo.common.clients.ShareClient
 import dev.brahmkshatriya.echo.common.clients.TrackClient
 import dev.brahmkshatriya.echo.common.helpers.ClientException
 import dev.brahmkshatriya.echo.common.models.Album
+import dev.brahmkshatriya.echo.common.models.Artist
 import dev.brahmkshatriya.echo.common.models.EchoMediaItem
 import dev.brahmkshatriya.echo.common.models.Feed
 import dev.brahmkshatriya.echo.common.models.Lyrics
@@ -30,6 +32,7 @@ import dev.brahmkshatriya.echo.common.settings.SettingOnClick
 import dev.brahmkshatriya.echo.common.settings.SettingSwitch
 import dev.brahmkshatriya.echo.common.settings.SettingTextInput
 import dev.brahmkshatriya.echo.common.settings.Settings
+import dev.brahmkshatriya.echo.extension.clients.VKArtistClient
 import dev.brahmkshatriya.echo.extension.clients.VKHomeFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKLibraryFeedClient
 import dev.brahmkshatriya.echo.extension.clients.VKMediaClient
@@ -49,7 +52,7 @@ class VKMusicExtension internal constructor(
     private val httpClient: OkHttpClient
 ) : ExtensionClient, SettingsChangeListenerClient, LoginClient.CustomInput,
     HomeFeedClient, SearchFeedClient, LibraryFeedClient, TrackClient,
-    PlaylistClient, AlbumClient, LyricsClient, SaveClient, ShareClient {
+    PlaylistClient, AlbumClient, ArtistClient, LyricsClient, SaveClient, ShareClient {
 
     constructor() : this(OkHttpClient())
 
@@ -62,6 +65,7 @@ class VKMusicExtension internal constructor(
     private val libraryFeed by lazy { VKLibraryFeedClient(api, auth, library) }
     private val trackClient by lazy { VKTrackClient(api, auth) { setting } }
     private val media by lazy { VKMediaClient(api) }
+    private val artistClient by lazy { VKArtistClient(api, auth) }
 
     override fun setSettings(settings: Settings) {
         setting = settings
@@ -305,6 +309,10 @@ class VKMusicExtension internal constructor(
     override suspend fun loadTracks(album: Album): Feed<Track>? = media.loadTracks(album)
 
     override suspend fun loadFeed(album: Album): Feed<Shelf>? = null
+
+    override suspend fun loadArtist(artist: Artist): Artist = artistClient.loadArtist(artist)
+
+    override suspend fun loadFeed(artist: Artist): Feed<Shelf> = artistClient.loadFeed(artist)
 
     override suspend fun searchTrackLyrics(clientId: String, track: Track): Feed<Lyrics> =
         media.searchTrackLyrics(track)

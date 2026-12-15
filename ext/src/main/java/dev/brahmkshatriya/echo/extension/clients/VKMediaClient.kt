@@ -41,15 +41,32 @@ class VKMediaClient(private val api: VKApiService) {
 
     fun searchTrackLyrics(track: Track): Feed<Lyrics> {
         val lyricsId = track.extras["lyrics_id"]?.takeIf { it.isNotBlank() }
-            ?: return emptyList<Lyrics>().toFeed(Feed.Buttons.EMPTY)
+        val ownerId = track.extras["owner_id"]?.takeIf { it.isNotBlank() }
+        val audioId = track.extras["audio_id"]?.takeIf { it.isNotBlank() }
+        val hasLyrics = when (track.extras["has_lyrics"]?.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        val canAttempt = hasLyrics == true || lyricsId != null ||
+            (hasLyrics == null && ownerId != null && audioId != null)
+        if (!canAttempt) return emptyList<Lyrics>().toFeed(Feed.Buttons.EMPTY)
         return listOf(VKParser.toLyrics(track, lyricsId))
             .toFeed(Feed.Buttons.EMPTY)
     }
 
     suspend fun loadLyrics(lyrics: Lyrics): Lyrics {
-        val text = api.getLyrics(lyrics.id)
+        val legacyId = lyrics.extras["lyrics_id"]?.takeIf { it.isNotBlank() }
+            ?: lyrics.id.takeIf { it.isNotBlank() && it.toLongOrNull() != null }
+        val response = api.getLyrics(
+            lyricsId = legacyId,
+            ownerId = lyrics.extras["owner_id"],
+            audioId = lyrics.extras["audio_id"],
+            accessKey = lyrics.extras["access_key"]
+        )
+        val parsed = VKParser.parseLyricsResponse(response)
             ?: throw VKApiException(-3, "Текст песни недоступен или удалён.")
-        return lyrics.copy(lyrics = Lyrics.Simple(text))
+        return lyrics.copy(lyrics = parsed)
     }
 
     private fun tracksFeed(ownerId: String, albumId: String, accessKey: String?): Feed<Track> =

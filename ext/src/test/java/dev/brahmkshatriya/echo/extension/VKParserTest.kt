@@ -138,4 +138,126 @@ class VKParserTest {
         assertEquals("1", VKPage(listOf(item)).nextOffset(0, 1))
         assertNull(VKPage(emptyList(), total = 100).nextOffset(0, 50))
     }
+
+    @Test
+    fun testTrackQualityAndAccessKey() {
+        val track = VKParser.toTrack(
+            jsonObject(
+                """
+                {
+                  "id": 456,
+                  "owner_id": 123,
+                  "artist": "Artist",
+                  "title": "Song",
+                  "duration": 185,
+                  "is_hq": 1,
+                  "is_explicit": 1,
+                  "access_key": "audio-key",
+                  "audio_streams": [
+                    {"type": "mp3", "url": "https://cdn/track.mp3"},
+                    {"type": "flac", "url": "https://cdn/track.flac"}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+
+        assertEquals("FLAC", track.extras["quality"])
+        assertEquals("audio-key", track.extras["access_key"])
+        assertTrue(track.subtitle!!.contains("FLAC"))
+        assertTrue(track.isExplicit)
+        assertEquals(2, track.streamables.size)
+        assertEquals("FLAC", track.streamables.first().title)
+        assertTrue(track.streamables.any { it.extras["url"] == "https://cdn/track.mp3" })
+    }
+
+    @Test
+    fun testTrackHqBitrateAndLyricsId() {
+        val track = VKParser.toTrack(
+            jsonObject(
+                """
+                {
+                  "id": 456,
+                  "owner_id": 123,
+                  "artist": "Artist",
+                  "title": "Song",
+                  "duration": 185,
+                  "is_hq": true,
+                  "lyrics_id": 777,
+                  "has_lyrics": true
+                }
+                """.trimIndent()
+            )
+        )
+
+        assertEquals("320 kbps", track.extras["quality"])
+        assertEquals("320", track.extras["bitrate"])
+        assertEquals("777", track.extras["lyrics_id"])
+        assertEquals("true", track.extras["has_lyrics"])
+        assertTrue(track.subtitle!!.contains("320 kbps"))
+    }
+
+    @Test
+    fun testArtistMappingWithPhotoArray() {
+        val artist = VKParser.toArtist(
+            jsonObject(
+                """
+                {
+                  "id": "123",
+                  "name": "Artist",
+                  "domain": "artist_domain",
+                  "photo": [
+                    {"url": "https://img/143.jpg", "width": 143, "height": 143},
+                    {"url": "https://img/600.jpg", "width": 600, "height": 600}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+
+        assertEquals("123", artist.id)
+        assertEquals("Artist", artist.name)
+        assertEquals("@artist_domain", artist.subtitle)
+        assertEquals(
+            "https://img/600.jpg",
+            (artist.cover as NetworkRequestImageHolder).request.url
+        )
+        assertFalse(artist.isFollowable)
+        assertFalse(artist.isShareable)
+    }
+
+    @Test
+    fun testLyricsResponseFormats() {
+        val simple = VKParser.parseLyricsResponse(
+            jsonObject("""{"lyrics":{"text":["line 1","","line 2"]}}""")
+        ) as dev.brahmkshatriya.echo.common.models.Lyrics.Simple
+        assertEquals("line 1\n\nline 2", simple.text)
+
+        val timed = VKParser.parseLyricsResponse(
+            jsonObject(
+                """{"lyrics":{"timestamps":[{"begin":1000,"end":2000,"line":"one"},{"begin":2000,"end":2500,"interlude":true}]}}"""
+            )
+        ) as dev.brahmkshatriya.echo.common.models.Lyrics.Timed
+        assertEquals(2, timed.list.size)
+        assertEquals("one", timed.list[0].text)
+        assertEquals(1000L, timed.list[0].startTime)
+        assertEquals("", timed.list[1].text)
+        assertEquals(2000L, timed.list[1].startTime)
+    }
+
+    @Test
+    fun testLyricsFallbackIdAndExtras() {
+        val track = VKParser.toTrack(
+            jsonObject(
+                """{"id":456,"owner_id":123,"title":"Song","artist":"Artist","access_key":"ak","has_lyrics":true}"""
+            )
+        )
+        val lyrics = VKParser.toLyrics(track, null)
+
+        assertEquals("123_456", lyrics.id)
+        assertEquals("123", lyrics.extras["owner_id"])
+        assertEquals("456", lyrics.extras["audio_id"])
+        assertEquals("ak", lyrics.extras["access_key"])
+        assertEquals("true", lyrics.extras["has_lyrics"])
+    }
 }
